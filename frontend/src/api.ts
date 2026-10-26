@@ -1,0 +1,161 @@
+import revision from '../../VERSION?raw';
+export const REVIEW_VERSION = revision.trim();
+
+export interface Summary {
+  total: number;
+  first_contest: number | null;
+  last_contest: number | null;
+  missing: number;
+  revision: number;
+}
+export interface Connection {
+  state: 'checking' | 'online' | 'offline';
+  version?: string;
+  checkedAt?: Date;
+  summary?: Summary;
+}
+export interface Draw {
+  contest: number;
+  numbers: number[];
+}
+export interface WindowInfo {
+  mode: string;
+  requested_count: number | null;
+  samples: number;
+  first_contest: number | null;
+  last_contest: number | null;
+  missing: number;
+}
+export interface Bucket {
+  value: number;
+  count: number;
+  percentage: number;
+}
+export interface Metric {
+  key: string;
+  samples: number;
+  mean: number | null;
+  min: number | null;
+  max: number | null;
+  modes: number[];
+  distribution: Bucket[];
+}
+export interface Aggregate {
+  samples: number;
+  metrics: Metric[];
+  rows: Metric[];
+  columns: Metric[];
+}
+export interface Frequency {
+  number: number;
+  count: number;
+  percentage: number;
+  historical_count: number;
+  historical_percentage: number;
+  delta_pp: number;
+  last_seen: number | null;
+  delay: number | null;
+  observed_delay: number;
+  category: 'hot' | 'neutral' | 'cold' | null;
+}
+export interface DrawIndicators extends Draw {
+  evens: number;
+  odds: number;
+  primes: number;
+  frame: number;
+  core: number;
+  fibonacci: number;
+  sum: number;
+  longest_run: number;
+  consecutive_pairs: number;
+  repeated: number | null;
+  rows: number[];
+  columns: number[];
+}
+export interface Analysis {
+  data_revision: number;
+  window: WindowInfo;
+  historical_window: WindowInfo;
+  selected: Aggregate;
+  historical: Aggregate;
+  frequencies: Frequency[];
+  examples: DrawIndicators[];
+}
+export interface ResultsPage {
+  rows: Draw[];
+  next_before: number | null;
+}
+export interface Report {
+  new: number;
+  unchanged: number;
+  rejected: number;
+  conflicts: number;
+  added: number;
+  issues: { row: number | null; contest: number | null; message: string }[];
+  issues_truncated: boolean;
+}
+export interface Job {
+  id: string;
+  state: 'running' | 'review' | 'applying' | 'cancelling' | 'completed' | 'failed' | 'cancelled';
+  source: string;
+  message: string;
+  done: number;
+  total: number;
+  report: Report | null;
+}
+
+export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, {
+      cache: 'no-store',
+      ...options,
+      headers: { 'x-lotofacil-client': 'local-ui', ...options.headers },
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new Error(
+      'Não foi possível acessar o serviço local. Verifique a conexão e tente novamente.'
+    );
+  }
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error('Resposta inesperada do serviço. Reinicie a aplicação e tente novamente.');
+  }
+  if (!response.ok) {
+    throw new Error(
+      data && typeof data === 'object' && 'message' in data && typeof data.message === 'string'
+        ? data.message
+        : 'A operação não foi concluída. Tente novamente.'
+    );
+  }
+  return data as T;
+}
+
+export async function checkConnection(
+  signal: AbortSignal
+): Promise<{ version: string; summary: Summary }> {
+  const [health, status] = await Promise.all([
+    request<{ status: string; version: string; review_version: string }>('/health', { signal }),
+    request<{ phase: string; storage_ready: boolean; import_available: boolean; summary: Summary }>(
+      '/status',
+      { signal }
+    ),
+  ]);
+  if (
+    health?.status !== 'ok' ||
+    health.review_version !== REVIEW_VERSION ||
+    status?.phase !== 'data' ||
+    status.storage_ready !== true ||
+    status.import_available !== true ||
+    !Number.isInteger(status.summary?.total) ||
+    !Number.isInteger(status.summary?.revision)
+  ) {
+    throw new Error(
+      'Resposta incompatível com esta versão. Recarregue a tela após reiniciar o serviço.'
+    );
+  }
+  return { version: health.version, summary: status.summary };
+}

@@ -1,0 +1,337 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  BookOpen,
+  ChartNoAxesCombined,
+  Check,
+  ChevronRight,
+  CircleHelp,
+  ClipboardCheck,
+  Database,
+  FlaskConical,
+  Grid2X2,
+  Info,
+  Layers,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Unplug,
+  X,
+} from 'lucide-react';
+import { checkConnection, REVIEW_VERSION } from './api';
+import type { Connection } from './api';
+import { Results } from './Results';
+import { Analytics } from './Analytics';
+
+const futureSections = [
+  { label: 'Combinações', stage: 5, icon: Layers },
+  { label: 'Gerar Jogos', stage: 6, icon: Sparkles },
+  { label: 'Simulações', stage: 7, icon: FlaskConical },
+];
+const validationItems = [
+  'Cabeçalho e rodapé permanecem visíveis enquanto o conteúdo central rola.',
+  'A versão no rodapé identifica esta entrega para auditoria.',
+  'As janelas completo, últimos 30, quantidade e intervalo exibem a amostra efetiva.',
+  'O comparativo usa a janela e o histórico na mesma revisão dos dados.',
+  'Pares, primos, moldura, Fibonacci e soma conferem com um concurso conhecido.',
+  'Atrasos e repetições sem dados suficientes ficam não aferidos.',
+];
+
+function useConnection() {
+  const [connection, setConnection] = useState<Connection>({ state: 'checking' });
+  const active = useRef<AbortController | null>(null);
+  const verify = useCallback(async () => {
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
+    setConnection((previous) => ({ ...previous, state: 'checking' }));
+    const timeout = window.setTimeout(() => controller.abort(), 8000);
+    try {
+      const result = await checkConnection(controller.signal);
+      if (active.current === controller)
+        setConnection({ state: 'online', ...result, checkedAt: new Date() });
+    } catch {
+      controller.abort();
+      if (active.current === controller)
+        setConnection((previous) => ({ ...previous, state: 'offline', checkedAt: new Date() }));
+    } finally {
+      window.clearTimeout(timeout);
+    }
+  }, []);
+  useEffect(() => {
+    void verify();
+    return () => {
+      active.current?.abort();
+      active.current = null;
+    };
+  }, [verify]);
+  return { connection, verify };
+}
+
+export function App() {
+  const { connection, verify } = useConnection();
+  const [page, setPage] = useState<'results' | 'analytics' | 'validation'>('results');
+  const pageTitle =
+    page === 'results' ? 'Resultados' : page === 'analytics' ? 'Análises' : 'Validar Esta Etapa';
+  const [checked, setChecked] = useState<number[]>([]);
+  const help = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const previousPage = useRef(page);
+  const connected = connection.state === 'online';
+  const checking = connection.state === 'checking';
+  const statusLabel = checking
+    ? 'Verificando serviço…'
+    : connected
+      ? 'Serviço conectado'
+      : 'Serviço indisponível';
+  useEffect(() => {
+    document.title = `LotoFácil — ${pageTitle}`;
+    if (previousPage.current !== page) {
+      heading.current?.focus();
+      document.getElementById('conteudo')?.scrollTo({ top: 0 });
+    }
+    previousPage.current = page;
+  }, [page, pageTitle]);
+
+  return (
+    <div className="app-shell">
+      <a className="skip-link" href="#conteudo">
+        Ir para o conteúdo
+      </a>
+      <aside className="sidebar" aria-label="Área de trabalho">
+        <div className="brand">
+          <div className="brand-mark" aria-hidden="true">
+            <Grid2X2 size={21} />
+          </div>
+          <div>
+            <span className="brand-name">
+              LotoFácil<span className="brand-period">.</span>
+            </span>
+            <span className="brand-caption">Laboratório de jogos</span>
+          </div>
+        </div>
+        <nav className="navigation" aria-label="Navegação principal">
+          <p className="nav-heading">Área de Trabalho</p>
+          <button
+            className={`nav-item ${page === 'results' ? 'is-current' : ''}`}
+            aria-current={page === 'results' ? 'page' : undefined}
+            onClick={() => setPage('results')}
+          >
+            <Database size={18} />
+            <span>Resultados</span>
+            <ChevronRight className="nav-chevron" size={15} />
+          </button>
+          <button
+            className={`nav-item ${page === 'analytics' ? 'is-current' : ''}`}
+            aria-current={page === 'analytics' ? 'page' : undefined}
+            onClick={() => setPage('analytics')}
+          >
+            <ChartNoAxesCombined size={18} />
+            <span>Análises</span>
+            <ChevronRight className="nav-chevron" size={15} />
+          </button>
+          {futureSections.map(({ label, stage, icon: Icon }) => (
+            <div className="nav-item future-item" key={label}>
+              <Icon size={18} />
+              <span>{label}</span>
+              <span className="stage-label">Etapa {stage}</span>
+            </div>
+          ))}
+          <p className="nav-heading second-heading">Acompanhamento</p>
+          <button
+            className={`nav-item ${page === 'validation' ? 'is-current' : ''}`}
+            aria-current={page === 'validation' ? 'page' : undefined}
+            onClick={() => setPage('validation')}
+          >
+            <ClipboardCheck size={18} />
+            <span>Validar Esta Etapa</span>
+          </button>
+          <button className="nav-item" onClick={() => help.current?.showModal()}>
+            <BookOpen size={18} />
+            <span>Como Usar</span>
+          </button>
+        </nav>
+        <div className="sidebar-bottom">
+          <div className={`service-label ${connection.state}`}>
+            <span className="status-dot" aria-hidden="true" />
+            {statusLabel}
+          </div>
+          <span className="local-label">Ambiente local · uso pessoal</span>
+        </div>
+      </aside>
+      <div className="workspace">
+        <header className="topbar">
+          <div className="breadcrumb">
+            <span>Área de Trabalho</span>
+            <ChevronRight size={14} />
+            <span>{pageTitle}</span>
+          </div>
+          <div className="topbar-actions">
+            <span className="local-badge">
+              <ShieldCheck size={14} />
+              Somente neste computador
+            </span>
+            <button
+              className="icon-button"
+              aria-label="Abrir ajuda"
+              onClick={() => help.current?.showModal()}
+            >
+              <CircleHelp size={19} />
+            </button>
+          </div>
+        </header>
+        <main id="conteudo" tabIndex={-1}>
+          <div className="page-heading">
+            <div>
+              <h1 ref={heading} tabIndex={-1}>
+                {pageTitle}
+              </h1>
+              <p>
+                {page === 'results'
+                  ? 'Histórico oficial, validado e guardado neste computador.'
+                  : page === 'analytics'
+                    ? 'Explore padrões e compare janelas do histórico.'
+                    : 'Confira os dados e o funcionamento desta entrega.'}
+              </p>
+            </div>
+            <span className="phase-badge">Etapa 4 · Indicadores</span>
+          </div>
+          <section
+            className={`connection-strip ${connection.state}`}
+            aria-label="Conexão com o serviço local"
+          >
+            <div className="connection-copy">
+              {connected ? (
+                <ShieldCheck size={18} />
+              ) : checking ? (
+                <RefreshCw size={18} />
+              ) : (
+                <Unplug size={18} />
+              )}
+              <div>
+                <p role="status">{statusLabel}</p>
+                <span>
+                  {checking
+                    ? 'Consultando o backend neste computador.'
+                    : connected
+                      ? `SQLite pronto · ${connection.summary?.total.toLocaleString('pt-BR') ?? 0} concursos na base local.`
+                      : 'Inicie o backend da mesma versão e verifique novamente. O histórico foi preservado.'}
+                </span>
+              </div>
+            </div>
+            <button
+              className="button button-secondary button-compact"
+              disabled={checking}
+              onClick={() => void verify()}
+            >
+              <RefreshCw size={14} />
+              {checking ? 'Verificando…' : 'Verificar Conexão'}
+            </button>
+          </section>
+          {page === 'results' ? (
+            <Results connection={connection} onRefresh={verify} />
+          ) : page === 'analytics' ? (
+            <Analytics connection={connection} onResults={() => setPage('results')} />
+          ) : (
+            <section className="validation-panel" aria-labelledby="validation-heading">
+              <div className="panel-heading">
+                <div>
+                  <h2 id="validation-heading">Roteiro de Validação Conjunta</h2>
+                  <span>Marque apenas o que você verificou nesta entrega.</span>
+                </div>
+                <span className="subtle-badge">
+                  {checked.length} de {validationItems.length}
+                </span>
+              </div>
+              <div className="validation-list">
+                {validationItems.map((item, index) => (
+                  <label className="validation-item" key={item}>
+                    <input
+                      type="checkbox"
+                      checked={checked.includes(index)}
+                      onChange={(event) =>
+                        setChecked((previous) =>
+                          event.target.checked
+                            ? [...previous, index]
+                            : previous.filter((n) => n !== index)
+                        )
+                      }
+                    />
+                    <span>{item}</span>
+                  </label>
+                ))}
+              </div>
+              <div className="validation-foot">
+                <span>
+                  <Info size={16} />
+                  Marcações temporárias, válidas somente nesta sessão.
+                </span>
+                <button className="button button-secondary" onClick={() => setPage('results')}>
+                  Voltar aos Resultados
+                  <ArrowRight size={15} />
+                </button>
+              </div>
+              <div className="validation-instructions">
+                <h3>Validar os Indicadores</h3>
+                <p>
+                  Em Análises, selecione um intervalo de um único concurso e confira as contagens
+                  com as dezenas do histórico. Compare depois os últimos 30 concursos com o
+                  histórico completo.
+                </p>
+                <p>
+                  Para conferir a recuperação de falhas, execute frontend e backend separados
+                  conforme o manual. A conclusão deste roteiro não avança automaticamente para a
+                  etapa de combinações.
+                </p>
+              </div>
+            </section>
+          )}
+        </main>
+        <footer className="workspace-footer">
+          <span>LotoFácil · SQLite local</span>
+          <span className="review-version">Versão: {REVIEW_VERSION}</span>
+        </footer>
+      </div>
+      <dialog className="help-dialog" ref={help} aria-labelledby="help-heading">
+        <div className="dialog-heading">
+          <h2 id="help-heading">Como Usar o Laboratório</h2>
+          <button
+            className="icon-button"
+            aria-label="Fechar ajuda"
+            onClick={() => help.current?.close()}
+          >
+            <X size={20} />
+          </button>
+        </div>
+        <p>
+          Busque o histórico oficial ou selecione o XLSX da Caixa. Os arquivos originais são
+          preservados; o SQLite guarda somente o número do concurso e as 15 dezenas.
+        </p>
+        <ol className="help-list">
+          <li>
+            <Check size={17} />
+            <span>Escolha a fonte e acompanhe a leitura.</span>
+          </li>
+          <li>
+            <Check size={17} />
+            <span>Confira novos, repetidos, inválidos e divergências antes de confirmar.</span>
+          </li>
+          <li>
+            <Check size={17} />
+            <span>
+              Depois da carga inicial, use Atualizar Resultados para buscar somente novos concursos
+              e lacunas.
+            </span>
+          </li>
+        </ol>
+        <p className="help-note">
+          Em Análises, escolha a janela, confira frequências, indicadores e distribuições. As
+          definições de cálculo ficam no final da tela. Nenhum indicador garante resultados futuros.
+        </p>
+        <button className="button button-primary" onClick={() => help.current?.close()}>
+          Entendi
+        </button>
+      </dialog>
+    </div>
+  );
+}

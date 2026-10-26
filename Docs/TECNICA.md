@@ -1,0 +1,88 @@
+# Documentação Técnica
+
+## Arquitetura e Versão
+
+Rust/Axum/Tokio e SQLite via SQLx 0.8, Calamine para XLSX e Reqwest com TLS nativo (certificados do Windows). React/TypeScript/Vite com ícones Lucide. Bind exclusivo `127.0.0.1:4780`; desenvolvimento usa Vite 5173 e proxy `/api`, sem CORS permissivo. Backend de desenvolvimento e testes usam perfil release, validado no Windows sob a política de Controle de Aplicativo existente.
+
+`VERSION` é a fonte única da data/hora da revisão. `npm run version:audit` grava `AAAA.MM.DD HH:MM` em America/Sao_Paulo. Frontend importa como texto; Rust incorpora no binário. A interface rejeita backend de outra revisão, prevenindo mistura de entregas. Respostas locais usam `Cache-Control: no-store`. Atualizar a versão exige compilar os dois e reiniciar; builds repetidos sem nova auditoria não alteram a versão automaticamente.
+
+Cabeçalho, conteúdo e rodapé usam grid `auto minmax(0,1fr) auto` dentro de `100dvh`. `main` concentra a rolagem vertical; tabela concentra a horizontal quando necessário. Produção ainda resolve assets a partir do checkout usado na compilação; distribuição independente continua na etapa 8.
+
+## Persistência
+
+Banco padrão `%LOCALAPPDATA%/LotoFacil/lotofacil.db`; `LOTOFACIL_DATA_DIR` permite diretório absoluto fora do OneDrive. O esquema inicial em `backend/src/schema.sql` usa `PRAGMA user_version=1`; versões de esquema futuras são recusadas por este binário. WAL, busy timeout de dez segundos e pool de quatro conexões.
+
+- `results`: chave `contest` e `n01`…`n15`, em ordem estritamente crescente, entre 1 e 25. Não guarda data, prêmios, local ou dados extras do arquivo.
+- `metadata`: revisão inteira dos dados, incrementada somente quando concursos novos são incluídos.
+- `imports`: origem da operação, data/hora UTC e resumo JSON das contagens/ocorrências, sem planilha completa ou caminho do arquivo local.
+
+A gravação reconsulta os dados dentro de uma transação, preserva existentes e grava inclusões, revisão e resumo atomicamente. Falhas provocam rollback. O serviço serializa importações/revisões; não há substituição de divergências. Uma importação manual pode ter conteúdo não oficial: a interface informa a fonte e não certifica autenticidade do arquivo.
+
+## Importação e Atualização
+
+XLSX de até 10 MB, tratado em memória, com processamento Calamine fora da tarefa HTTP. Busca uma tabela única com `Concurso` e `Bola1`…`Bola15`, até as primeiras 20 linhas de cada aba; mapeia cabeçalhos e rejeita cabeçalhos duplicados. Não depende da dimensão declarada pelo arquivo. Aceita inteiros numéricos ou strings como `01`, rejeita decimais não inteiros e dezenas repetidas. Duplicatas iguais são contadas; versões divergentes do mesmo concurso no arquivo são excluídas da gravação.
+
+O adaptador consulta a configuração oficial e aceita apenas HTTPS em servidores `servicebusN.caixa.gov.br/portaldeloterias`, sem credenciais, query ou redirecionamento. Cada requisição tem limite de 30 segundos, conexão de dez segundos e até três tentativas para falhas de transporte, HTTP 429 ou 5xx. Download limitado a 10 MB. Não há relaxamento TLS.
+
+Carga inicial: download XLSX. Atualização: consulta último concurso, calcula ausentes entre 1 e ele e busca somente os faltantes, reutilizando o resultado do último concurso já recebido. Sequencial, intervalo de 250 ms, limite de 500 concursos por atualização individual; acima disso orienta baixar o histórico XLSX. Uma falha na coleta não grava resultados parciais. A atualização não faz reconciliação de concursos já presentes; para localizar divergências use importação/releitura do histórico completo.
+
+## Contratos HTTP
+
+As mutações exigem `x-lotofacil-client: local-ui`, também em uploads, impedindo submissões simples de outras origens no navegador. Isso não é autenticação; acesso continua restrito a loopback. Cliente externo autorizado no mesmo computador também precisa enviar esse cabeçalho.
+
+| Método e Caminho | Contrato |
+| --- | --- |
+| `GET /api/health` | `{status:"ok", version:"0.1.0", review_version:"AAAA.MM.DD HH:MM"}` |
+| `GET /api/status` | `{phase:"data",storage_ready:true,import_available:true,summary:{total,first_contest,last_contest,missing,revision}}` |
+| `GET /api/results?before=N&contest=N` | `{rows:[{contest,numbers:[15 inteiros]}],next_before:N|null}`; até 30, ordem decrescente, busca opcional exata |
+| `GET /api/analytics?window=last&count=30` | Indicadores da janela e comparação com o histórico na mesma revisão; também aceita `window=all` ou `window=range&from=N&to=N` |
+| `POST /api/imports/file` | Corpo binário XLSX, até 10 MB; inicia tarefa e retorna seu estado |
+| `POST /api/imports/official` | Inicia download/revisão do histórico completo |
+| `POST /api/imports/update` | Inicia consulta incremental; base vazia usa XLSX |
+| `GET /api/tasks/current` | Última tarefa desta execução ou `null` |
+| `GET /api/tasks/{id}` | Estado, fonte, mensagem, progresso e resumo opcional |
+| `POST /api/tasks/{id}/confirm` | Somente em revisão; inicia gravação transacional |
+| `POST /api/tasks/{id}/cancel` | Cancela leitura ou descarta revisão; gravação já iniciada não é interrompida |
+
+Tarefa: `{id,state,source,message,done,total,report}`. Estados: `running`, `review`, `applying`, `cancelling`, `completed`, `failed`, `cancelled`. Resumo: `new`, `unchanged`, `rejected`, `conflicts`, `added`, `issues`, `issues_truncated`. Até 100 ocorrências são retornadas, com linha, concurso e motivo, sem as dezenas rejeitadas completas. O progresso é indeterminado durante download; incremental informa concursos consultados.
+
+Tarefa e prévia ficam em memória e não sobrevivem ao reinício. A tela recupera a tarefa corrente ao carregar; após reinício, uma prévia precisa ser refeita. Dados já confirmados permanecem no SQLite. Só uma tarefa/revisão pode ficar ativa; nova operação retorna 409 enquanto houver trabalho pendente. Não há fila persistente nesta etapa.
+
+Erro de domínio: `{code,message}` com HTTP 400/403/404/409/500 conforme o caso. Rejeições dos extractors Axum (por exemplo, upload acima do limite) podem ser texto HTTP 413; o cliente apresenta mensagem recuperável. API ausente retorna JSON 404; asset ausente retorna 404, sem fallback HTML indevido.
+
+## Interface e Testes
+
+Verificação de conexão com limite de oito segundos. Tarefa ativa é consultada a cada 700 ms, sem repetir a importação. Retomar acompanhamento consulta o estado existente. Paginação por cursor e filtro por concurso; dados e cabeçalhos numéricos alinhados à direita.
+
+Testes Rust cobrem validação, XLSX, persistência, rollback, cancelamento, concorrência/revisão, fonte HTTP simulada, preenchimento de lacunas sem reconsulta de existentes e idempotência. Playwright cobre estados, revisão/confirmação, extensão inválida, versão, chrome fixo, teclado e acessibilidade automatizada. Integração real com a Caixa é verificação separada dos testes determinísticos.
+
+Backup/restauração integrados serão entregues antes da distribuição; nesta etapa, somente cópia consistente com o serviço encerrado, conforme Instalação. Combinações, geração e IA externa ainda não têm endpoints.
+
+## Motor de Indicadores — Etapa 4
+
+`backend/src/analytics.rs` contém funções puras. `Storage::snapshot()` lê revisão e resultados na mesma transação; janela e histórico são calculados a partir desse snapshot único, sem alteração de dados, acesso à Caixa ou cache persistido.
+
+Janela: `all`, `last` (padrão 30 disponíveis) e `range` inclusivo. Quantidades entre 1 e 1.000.000, intervalos positivos e ordenados; combinações ambíguas de parâmetros são recusadas. O intervalo efetivo, amostra e lacunas internas são informados. Atrasos não são inferidos fora da janela.
+
+Resposta contém:
+
+- `data_revision`, `window` e `historical_window`: modo, quantidade solicitada quando aplicável, quantidade observada, primeiro/último concurso e lacunas entre esses limites efetivos.
+- `selected` e `historical`: amostra, métricas e médias/distribuições por linha/coluna. Cada métrica tem `key`, `samples`, `mean`, `min`, `max`, `modes` (todos os empates) e `distribution` com valor, contagem e percentual.
+- `frequencies`: dezena, contagem e percentual da janela, contagem/percentual geral, diferença em pontos percentuais, última ocorrência na janela, atraso exato ou null, número de observações desde a ocorrência (ou janela inteira se ausente) e classe.
+- `examples`: até dez concursos mais recentes da janela, com dezenas e seus indicadores.
+
+Chaves: `evens`, `odds`, `primes`, `frame`, `core`, `fibonacci`, `sum`, `longest_run`, `consecutive_pairs`, `repeated`. Médias e percentuais usam somente amostras válidas; a repetição não tem amostra se o concurso imediatamente anterior não estiver presente no snapshot. O antecessor pode estar fora da janela selecionada. Não usar o concurso disponível anterior como substituto de um ID ausente.
+
+Primos e Fibonacci seguem os conjuntos documentados no manual. Borda do 5 × 5 define moldura; nove interiores definem miolo. Maior sequência é o comprimento máximo; pares consecutivos conta diferenças de 1 entre vizinhos ordenados. Exemplo 01,02,03: comprimento três e dois pares.
+
+Frequência percentual usa concursos da janela como denominador, não total de bolas; portanto, somar as frequências percentuais das 25 dezenas resulta em 1.500% (antes de arredondamentos). Classes: frequência decrescente, empate por dezena crescente; 8/9/8. Janela vazia não produz classes nem médias artificiais; a interface mostra estado vazio. Atraso é exato somente quando toda a sequência de concursos após a última ocorrência na janela está presente; caso contrário retorna null. `observed_delay` conta observações conhecidas, sem inventar concursos ausentes.
+
+Comparativo geral inclui a janela selecionada e usa somente dados já importados; é descritivo. Resultados não são probabilidades preditivas. Análises não geram ou persistem jogos.
+
+## Iniciador PowerShell
+
+`Iniciar-LotoFacil.ps1` é autônomo, compatível com Windows PowerShell 5.1 e codificado com BOM. Localiza o projeto pelo parâmetro absoluto, executável release por diretórios conhecidos e dados existentes. Não depende da pasta em que o PS1 foi copiado nem de Node/Cargo no PATH para uma compilação existente.
+
+Usa Start-Process com janela oculta, logs em arquivos distintos de stdout/stderr e espera de saúde por até 20 segundos. Verifica revisão antes de reutilizar a instância; não substitui silenciosamente outro serviço. `-Parar` verifica saúde e caminho do executável associado à porta antes de encerrar. `-SemNavegador` facilita execução sem abrir aba. Não altera políticas do Windows.
+
+Na etapa 4, a compilação dos testes Rust e o Clippy passaram, mas a execução do novo harness de testes foi bloqueada pelo Controle de Aplicativo (4551). Não declarar a suíte Rust atual como aprovada. A aplicação release executou; os cálculos foram conferidos pela API com referência independente em Python, incluindo bases temporárias com lacunas e vazias. Ver evidências no diário.

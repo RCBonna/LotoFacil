@@ -1,0 +1,28 @@
+Prompt 1
+Faça uma análise estatística de todos os concursos da Lotofácil, o arquivo foi enviado, verifique algumas informações importantes:
+
+Identificação de padrões para Pares e Ímpares
+Quantidade de números Primos
+Análise de Moldura e Miolo
+Análise de Dezenas quentes, frias e neutras
+Aplique Fibonacci na análise final
+
+Após isso faça a análise dos últimos 30 concursos para:
+Identificação de padrões para Pares e Ímpares
+Quantidade de números Primos
+Análise de Moldura e Miolo
+Análise de Dezenas quentes, frias e neutras
+Aplique Fibonacci na análise final
+
+
+Elabore um comparativo geral entre as identificações registradas.
+
+Por fim, com a análise estatística feita e realizada, elabore 10 jogos com os padrões identificados das análises realizadas acima.
+
+---------------------
+Resultado para Teste
+03 - 04 - 05 - 07 - 08 - 10 - 11 - 13 - 14 - 16 - 17 - 19 - 23 - 24 - 25
+----------------------
+Faça uma análise de frequências de dezenas quentes, frias e neutras, além disso identifique atrasos nos últimos 30 concursos, como o número de pares e impares como padrão, faça uma análise da moldura e miolo.
+Elabore 10 jogos com esses dados acima, porém desses 10, dê preferência a 5 jogos para essa configuração:
+7 Quentes, 5 Neutras, 3 Frias.

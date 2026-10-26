@@ -1,0 +1,258 @@
+use crate::domain::{Draw, Parsed, Report, compare};
+use serde::Serialize;
+use sqlx::{
+    Row, SqliteConnection, SqlitePool,
+    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
+};
+use std::{collections::BTreeMap, path::Path, time::Duration};
+use tokio_util::sync::CancellationToken;
+
+const COLUMNS: &str = "contest,n01,n02,n03,n04,n05,n06,n07,n08,n09,n10,n11,n12,n13,n14,n15";
+
+#[derive(Clone)]
+pub struct Storage {
+    pub pool: SqlitePool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Summary {
+    pub total: i64,
+    pub first_contest: Option<i64>,
+    pub last_contest: Option<i64>,
+    pub missing: i64,
+    pub revision: i64,
+}
+
+impl Storage {
+    pub async fn open(path: &Path) -> Result<Self, sqlx::Error> {
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(true)
+            .journal_mode(SqliteJournalMode::Wal)
+            .busy_timeout(Duration::from_secs(10));
+        let pool = SqlitePoolOptions::new()
+            .max_connections(4)
+            .connect_with(options)
+            .await?;
+        let schema: i64 = sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(&pool)
+            .await?;
+        if schema > 1 {
+            return Err(sqlx::Error::Protocol(
+                "Banco pertence a uma versão mais recente da aplicação.".into(),
+            ));
+        }
+        let mut tx = pool.begin().await?;
+        sqlx::raw_sql(include_str!("schema.sql"))
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(Self { pool })
+    }
+
+    pub async fn all(&self) -> Result<BTreeMap<i64, Draw>, sqlx::Error> {
+        let mut connection = self.pool.acquire().await?;
+        load(&mut connection).await
+    }
+
+    pub async fn snapshot(&self) -> Result<(i64, BTreeMap<i64, Draw>), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let revision = sqlx::query_scalar("SELECT revision FROM metadata WHERE id=1")
+            .fetch_one(&mut *tx)
+            .await?;
+        let draws = load(&mut tx).await?;
+        tx.commit().await?;
+        Ok((revision, draws))
+    }
+
+    pub async fn summary(&self) -> Result<Summary, sqlx::Error> {
+        let row = sqlx::query("SELECT COUNT(*) total, MIN(contest) first_contest, MAX(contest) last_contest, (SELECT revision FROM metadata WHERE id=1) revision FROM results").fetch_one(&self.pool).await?;
+        let total: i64 = row.try_get("total")?;
+        let last_contest: Option<i64> = row.try_get("last_contest")?;
+        Ok(Summary {
+            total,
+            first_contest: row.try_get("first_contest")?,
+            last_contest,
+            missing: last_contest.unwrap_or(0) - total,
+            revision: row.try_get("revision")?,
+        })
+    }
+
+    pub async fn page(
+        &self,
+        before: Option<i64>,
+        contest: Option<i64>,
+    ) -> Result<Vec<Draw>, sqlx::Error> {
+        let query = format!(
+            "SELECT {COLUMNS} FROM results WHERE (? IS NULL OR contest < ?) AND (? IS NULL OR contest = ?) ORDER BY contest DESC LIMIT 30"
+        );
+        let rows = sqlx::query(&query)
+            .bind(before)
+            .bind(before)
+            .bind(contest)
+            .bind(contest)
+            .fetch_all(&self.pool)
+            .await?;
+        rows.into_iter().map(decode).collect()
+    }
+
+    pub async fn preview(&self, parsed: &Parsed) -> Result<Report, sqlx::Error> {
+        Ok(compare(parsed, &self.all().await?))
+    }
+
+    pub async fn apply(
+        &self,
+        parsed: &Parsed,
+        source: &str,
+        cancel: &CancellationToken,
+    ) -> Result<Report, String> {
+        let mut tx = self.pool.begin().await.map_err(db_error)?;
+        let existing = load(&mut tx).await.map_err(db_error)?;
+        let mut report = compare(parsed, &existing);
+        let query = format!(
+            "INSERT INTO results ({COLUMNS}) VALUES ({})",
+            vec!["?"; 16].join(",")
+        );
+        for draw in &parsed.draws {
+            if cancel.is_cancelled() {
+                return Err("Operação cancelada. Nenhuma alteração aplicada.".into());
+            }
+            if existing.contains_key(&draw.contest) {
+                continue;
+            }
+            let mut statement = sqlx::query(&query).bind(draw.contest);
+            for number in draw.numbers {
+                statement = statement.bind(i64::from(number));
+            }
+            statement.execute(&mut *tx).await.map_err(db_error)?;
+            report.added += 1;
+        }
+        if report.added > 0 {
+            sqlx::query("UPDATE metadata SET revision=revision+1 WHERE id=1")
+                .execute(&mut *tx)
+                .await
+                .map_err(db_error)?;
+        }
+        sqlx::query("INSERT INTO imports(id,source,report) VALUES(?,?,?)")
+            .bind(uuid::Uuid::new_v4().to_string())
+            .bind(source)
+            .bind(serde_json::to_string(&report).map_err(|_| "Falha ao registrar resumo.")?)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+        if cancel.is_cancelled() {
+            return Err("Operação cancelada. Nenhuma alteração aplicada.".into());
+        }
+        tx.commit().await.map_err(db_error)?;
+        Ok(report)
+    }
+}
+
+fn db_error(error: sqlx::Error) -> String {
+    tracing::error!(%error, "Falha de persistência");
+    "Não foi possível gravar no SQLite. A transação foi revertida; verifique espaço e permissões."
+        .into()
+}
+
+async fn load(connection: &mut SqliteConnection) -> Result<BTreeMap<i64, Draw>, sqlx::Error> {
+    let rows = sqlx::query(&format!("SELECT {COLUMNS} FROM results ORDER BY contest"))
+        .fetch_all(connection)
+        .await?;
+    rows.into_iter()
+        .map(|row| decode(row).map(|draw| (draw.contest, draw)))
+        .collect()
+}
+
+fn decode(row: sqlx::sqlite::SqliteRow) -> Result<Draw, sqlx::Error> {
+    let mut numbers = [0u8; 15];
+    for (index, number) in numbers.iter_mut().enumerate() {
+        *number = row.try_get::<i64, _>(index + 1)? as u8;
+    }
+    Ok(Draw {
+        contest: row.try_get(0)?,
+        numbers,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    async fn store() -> (tempfile::TempDir, Storage) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Storage::open(&dir.path().join("test.db")).await.unwrap();
+        (dir, db)
+    }
+    fn parsed() -> Parsed {
+        Parsed {
+            draws: (1..=2)
+                .map(|n| Draw::new(n, (1..=15).collect()).unwrap())
+                .collect(),
+            ..Parsed::default()
+        }
+    }
+    #[tokio::test]
+    async fn import_is_idempotent_and_conflicts_are_preserved() {
+        let (_dir, db) = store().await;
+        assert_eq!(
+            db.apply(&parsed(), "test", &CancellationToken::new())
+                .await
+                .unwrap()
+                .added,
+            2
+        );
+        assert_eq!(
+            db.apply(&parsed(), "test", &CancellationToken::new())
+                .await
+                .unwrap()
+                .unchanged,
+            2
+        );
+        let changed = Parsed {
+            draws: vec![Draw::new(1, (2..=16).collect()).unwrap()],
+            ..Parsed::default()
+        };
+        let result = db
+            .apply(&changed, "test", &CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(result.conflicts, 1);
+        assert_eq!(db.all().await.unwrap()[&1].numbers[0], 1);
+        assert_eq!(db.summary().await.unwrap().revision, 1);
+        db.pool.close().await;
+    }
+    #[tokio::test]
+    async fn database_failure_rolls_back_all_rows_and_metadata() {
+        let (_dir, db) = store().await;
+        sqlx::query("CREATE TRIGGER fail_insert BEFORE INSERT ON results WHEN NEW.contest=2 BEGIN SELECT RAISE(ABORT, 'test failure'); END").execute(&db.pool).await.unwrap();
+        assert!(
+            db.apply(&parsed(), "test", &CancellationToken::new())
+                .await
+                .is_err()
+        );
+        assert_eq!(db.summary().await.unwrap().total, 0);
+        assert_eq!(db.summary().await.unwrap().revision, 0);
+        db.pool.close().await;
+    }
+    #[tokio::test]
+    async fn cancelled_import_changes_nothing() {
+        let (_dir, db) = store().await;
+        let token = CancellationToken::new();
+        token.cancel();
+        assert!(db.apply(&parsed(), "test", &token).await.is_err());
+        assert_eq!(db.summary().await.unwrap().total, 0);
+        db.pool.close().await;
+    }
+    #[tokio::test]
+    async fn persists_across_restarts_and_paginates() {
+        let (dir, db) = store().await;
+        db.apply(&parsed(), "test", &CancellationToken::new())
+            .await
+            .unwrap();
+        db.pool.close().await;
+        let reopened = Storage::open(&dir.path().join("test.db")).await.unwrap();
+        assert_eq!(reopened.summary().await.unwrap().total, 2);
+        assert_eq!(reopened.page(Some(2), None).await.unwrap()[0].contest, 1);
+        assert!(reopened.page(None, Some(3)).await.unwrap().is_empty());
+        reopened.pool.close().await;
+    }
+}

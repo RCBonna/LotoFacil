@@ -1,0 +1,40 @@
+# LotoFácil
+
+Simulador local e ferramenta de análise estatística da Lotofácil, em construção por etapas.
+
+## Estado Atual
+
+Etapa 4: dados em SQLite e análises por histórico completo, últimos 30, quantidade personalizada e intervalo de concursos. Frequências, atrasos, pares/ímpares, primos, moldura/miolo, Fibonacci, soma, sequências, repetições e distribuição no volante, com comparação de janelas. Cabeçalho/rodapé fixos e versão de auditoria no rodapé.
+
+A carga oficial de 26/10/2026 incluiu 3.813 concursos, sem lacunas. **Combinações e geração de jogos ainda serão implementadas.** A planilha em `Docs` permanece intacta.
+
+## Iniciar
+
+No Windows, copie [Iniciar-LotoFacil.ps1](Iniciar-LotoFacil.ps1) para a Área de Trabalho e use **Executar com PowerShell**. O iniciador abre o navegador, reutiliza uma instância existente e não exige terminal aberto. Para encerrar, execute o mesmo arquivo com `-Parar`. Veja [Instalação](Docs/INSTALACAO.md).
+
+Com Node e Rust instalados conforme [Instalação](Docs/INSTALACAO.md):
+
+```powershell
+npm ci
+npm run dev
+```
+
+Abra [http://127.0.0.1:5173](http://127.0.0.1:5173). Encerre com Ctrl+C. Na primeira execução, aguarde a compilação Rust e use **Verificar Conexão**.
+
+Antes de uma nova entrega para auditoria, encerre o serviço, execute `npm run version:audit`, compile frontend/backend e reinicie. A versão é um registro fixo da entrega em horário de São Paulo, compartilhado pela tela e pela API.
+
+## Documentação
+
+- [Plano de Construção e Testes Conjuntos](Docs/PLANO-DE-CONSTRUCAO.md)
+- [Instalação](Docs/INSTALACAO.md)
+- [Manual do Usuário](Docs/MANUAL-DO-USUARIO.md)
+- [Documentação Técnica](Docs/TECNICA.md)
+- [Roteiro de Testes](Docs/TESTES.md)
+- [Diário do Projeto](Docs/DIARIO.md)
+- [Estado Atual e Continuidade](Docs/CONTINUIDADE.md)
+- [Assinatura de Código e Bloqueio do Windows](Docs/ASSINATURA-DE-CODIGO.md)
+- [Contexto do Produto](PRODUCT.md) e [Sistema Visual](DESIGN.md)
+
+Frequência passada não é garantia de resultado futuro. O produto não realiza apostas nem integra pagamentos.
+
+SQLite, planilhas locais, credenciais e artefatos de compilação não fazem parte do repositório. Após clonar, siga a instalação e importe os resultados oficiais. O XLSX original existente nesta máquina permanece preservado localmente.

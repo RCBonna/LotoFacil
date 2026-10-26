@@ -1,0 +1,211 @@
+use crate::domain::Draw;
+use reqwest::{Client, Url};
+use serde::Deserialize;
+use std::time::Duration;
+use tokio_util::sync::CancellationToken;
+
+pub const MAX_FILE: usize = 10 * 1024 * 1024;
+#[derive(Clone)]
+pub struct Caixa {
+    client: Client,
+    #[cfg(test)]
+    test_base: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Payload {
+    numero: i64,
+    #[serde(rename = "listaDezenas")]
+    numbers: Vec<String>,
+}
+
+impl Caixa {
+    pub fn new() -> Result<Self, reqwest::Error> {
+        Ok(Self {
+            client: Client::builder()
+                .timeout(Duration::from_secs(30))
+                .connect_timeout(Duration::from_secs(10))
+                .redirect(reqwest::redirect::Policy::none())
+                .user_agent("LotoFacil/0.1 (local statistical research)")
+                .build()?,
+            #[cfg(test)]
+            test_base: None,
+        })
+    }
+
+    pub async fn base(&self, cancel: &CancellationToken) -> Result<String, String> {
+        #[cfg(test)]
+        if let Some(base) = &self.test_base {
+            return Ok(base.clone());
+        }
+        #[derive(Deserialize)]
+        struct Parameters {
+            urlapiloterias: String,
+        }
+        let bytes = self
+            .bytes(
+                "https://loterias.caixa.gov.br/Style%20Library/json/params.txt",
+                cancel,
+            )
+            .await?;
+        let parameters: Parameters = serde_json::from_slice(&bytes).map_err(|_| {
+            "A configuração oficial da Caixa mudou. Tente importar o XLSX manualmente.".to_string()
+        })?;
+        validate_base(&parameters.urlapiloterias)?;
+        Ok(parameters.urlapiloterias.trim_end_matches('/').to_string())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(base: String) -> Self {
+        let mut source = Self::new().unwrap();
+        source.test_base = Some(base);
+        source
+    }
+
+    pub async fn download(
+        &self,
+        base: &str,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<u8>, String> {
+        self.bytes(
+            &format!("{base}/api/resultados/download?modalidade=Lotof%C3%A1cil"),
+            cancel,
+        )
+        .await
+    }
+
+    pub async fn contest(
+        &self,
+        base: &str,
+        number: Option<i64>,
+        cancel: &CancellationToken,
+    ) -> Result<Draw, String> {
+        let suffix = number.map(|n| format!("/{n}")).unwrap_or_default();
+        let bytes = self
+            .bytes(&format!("{base}/api/lotofacil{suffix}"), cancel)
+            .await?;
+        let result = decode(&bytes)?;
+        if number.is_some_and(|n| n != result.contest) {
+            return Err(
+                "A Caixa retornou outro concurso. Atualização interrompida sem gravação.".into(),
+            );
+        }
+        Ok(result)
+    }
+
+    async fn bytes(&self, url: &str, cancel: &CancellationToken) -> Result<Vec<u8>, String> {
+        for attempt in 0..3 {
+            if attempt > 0 {
+                tokio::select! { _ = cancel.cancelled() => return Err("Operação cancelada.".into()), _ = tokio::time::sleep(Duration::from_millis(500 * attempt)) => {} }
+            }
+            let response = tokio::select! {
+                _ = cancel.cancelled() => return Err("Operação cancelada.".into()),
+                response = self.client.get(url).send() => response,
+            };
+            let mut response = match response {
+                Ok(response) if response.status().is_success() => response,
+                Ok(response) if (response.status().is_server_error() || response.status().as_u16() == 429) && attempt < 2 => continue,
+                Ok(response) => return Err(format!("A Caixa respondeu HTTP {}. Nenhuma alteração aplicada; tente novamente ou importe a planilha.", response.status().as_u16())),
+                Err(_) if attempt < 2 => continue,
+                Err(_) => return Err("Não foi possível acessar a Caixa. Verifique a internet e tente novamente; o histórico foi preservado.".into()),
+            };
+            let mut bytes = Vec::new();
+            loop {
+                let chunk = tokio::select! {
+                    _ = cancel.cancelled() => return Err("Operação cancelada.".into()),
+                    chunk = response.chunk() => chunk.map_err(|_| "Download interrompido. Nenhuma alteração aplicada.".to_string())?,
+                };
+                let Some(chunk) = chunk else {
+                    return Ok(bytes);
+                };
+                if bytes.len() + chunk.len() > MAX_FILE {
+                    return Err("Arquivo excede o limite de 10 MB.".into());
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+        }
+        Err("Não foi possível acessar a Caixa.".into())
+    }
+}
+
+fn validate_base(base: &str) -> Result<(), String> {
+    let url = Url::parse(base).map_err(|_| "Endereço oficial inválido.".to_string())?;
+    let server = url
+        .host_str()
+        .and_then(|h| h.strip_suffix(".caixa.gov.br"))
+        .and_then(|h| h.strip_prefix("servicebus"));
+    if url.scheme() != "https"
+        || !server.is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+        || url.path().trim_end_matches('/') != "/portaldeloterias"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || url.port().is_some_and(|p| p != 443)
+    {
+        return Err("A configuração aponta para um endereço não reconhecido da Caixa. Nenhuma requisição enviada a esse endereço.".into());
+    }
+    Ok(())
+}
+
+fn decode(bytes: &[u8]) -> Result<Draw, String> {
+    let payload: Payload = serde_json::from_slice(bytes)
+        .map_err(|_| "Resultado oficial em formato inesperado.".to_string())?;
+    let numbers: Result<Vec<i64>, _> = payload.numbers.iter().map(|n| n.parse()).collect();
+    Draw::new(
+        payload.numero,
+        numbers.map_err(|_| "Dezenas oficiais inválidas.".to_string())?,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{Router, routing::get};
+    #[test]
+    fn validates_official_configuration_and_payload() {
+        assert!(validate_base("https://servicebus3.caixa.gov.br/portaldeloterias").is_ok());
+        assert!(validate_base("http://servicebus3.caixa.gov.br/portaldeloterias").is_err());
+        assert!(
+            validate_base("https://servicebus3.caixa.gov.br.evil.test/portaldeloterias").is_err()
+        );
+        assert!(decode(br#"{"numero":1,"listaDezenas":["01"]}"#).is_err());
+    }
+    #[tokio::test]
+    async fn http_failure_and_cancellation_are_recoverable() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                Router::new().route(
+                    "/api/lotofacil",
+                    get(|| async { axum::http::StatusCode::NOT_FOUND }),
+                ),
+            )
+            .await
+            .unwrap()
+        });
+        let source = Caixa::new().unwrap();
+        assert!(
+            source
+                .contest(
+                    &format!("http://{address}"),
+                    None,
+                    &CancellationToken::new()
+                )
+                .await
+                .unwrap_err()
+                .contains("404")
+        );
+        let token = CancellationToken::new();
+        token.cancel();
+        assert!(
+            source
+                .contest(&format!("http://{address}"), None, &token)
+                .await
+                .is_err()
+        );
+        server.abort();
+    }
+}
