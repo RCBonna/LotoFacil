@@ -4,7 +4,7 @@
 
 Interface: `Versão: 2026.10.26 20:28`. Etapas 1 a 4 implementadas: estrutura Rust/React, importação e atualização incremental SQLite, indicadores e comparação de janelas. Iniciador PowerShell copiável para a Área de Trabalho disponível na raiz.
 
-O usuário solicitou a publicação em `RCBonna/LotoFacil` em 26/10/2026. O diário registra o resultado da publicação. Nenhuma mudança funcional acompanha esta atualização documental; a versão da interface permanece a mesma.
+O usuário solicitou a publicação em `RCBonna/LotoFacil` em 26/10/2026. A implementação foi publicada em `main`, commit `0754aacd803ea52dd5c185ba9a8ab606a8c095e9`, com hash remoto conferido. Nenhuma mudança funcional acompanha esta atualização documental; a versão da interface permanece a mesma.
 
 ## Dados Locais
 

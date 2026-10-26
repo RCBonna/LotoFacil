@@ -131,5 +131,7 @@
 - Criado documento de continuidade com estado implementado, evidências, limitação dos testes Rust e próxima etapa.
 - Planilha original, SQLite, arquivos temporários e credenciais de assinatura mantidos fora do Git. Dados locais permanecem preservados.
 - Versão de interface mantida em `2026.10.26 20:28`: esta entrega somente documenta e publica o código já entregue.
-- Publicação pendente de confirmação do push; desligamento será solicitado somente após verificação do remoto.
+- Implementação publicada no commit `0754aacd803ea52dd5c185ba9a8ab606a8c095e9`, em `origin/main`; hash local conferido com o GitHub após o push.
 - A checagem do primeiro staging identificou linhas vazias extras no fim de alguns arquivos novos; normalizadas antes do commit, sem mudança funcional.
+- Tipos, formatação e referência independente em sete janelas novamente aprovados antes da publicação. A suíte Rust continua com a limitação Windows documentada.
+- O desligamento autorizado pelo usuário será solicitado após confirmar a sincronização deste registro documental. Nenhum fechamento forçado de aplicativos foi solicitado.
