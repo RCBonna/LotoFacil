@@ -16,7 +16,7 @@ Cabeçalho e rodapé permanecem visíveis; role o conteúdo central para percorr
 4. Confira novos, repetidos, inválidos e divergências. Expanda **Ver ocorrências** para ler os motivos.
 5. Clique em **Confirmar Importação** para gravar somente concursos novos e válidos, ou **Descartar** para não gravar nada.
 
-O arquivo original não é alterado. A tabela de resultados guarda somente concurso e as 15 dezenas ordenadas. O aplicativo valida a estrutura de uma planilha manual, mas não certifica sua origem. Use arquivos baixados da Caixa.
+O arquivo original não é alterado. A tabela de resultados guarda concurso, data do sorteio e as 15 dezenas ordenadas. O aplicativo valida a estrutura de uma planilha manual, mas não certifica sua origem. Use arquivos baixados da Caixa.
 
 Dezenas repetidas no mesmo concurso, valores fora de 1 a 25 e linhas incompletas são rejeitados. Concursos já existentes com dezenas iguais são repetidos e não são incluídos novamente. Se as dezenas forem diferentes, a divergência é informada e o registro existente é preservado. Não há substituição automática.
 
@@ -32,7 +32,7 @@ Somente uma leitura ou revisão pode ficar ativa. Conclua ou descarte antes de i
 
 O histórico apresenta até 30 concursos por página, em ordem decrescente. Use **Mais Antigos** e **Mais Recentes**, ou **Buscar Concurso** com um número exato. **Limpar** volta ao histórico. D01 a D15 indicam as posições das dezenas em ordem crescente, e não a ordem física do sorteio.
 
-O volante 5 × 5 ao lado é apenas uma referência estática, sem dezenas selecionadas.
+O volante 5 × 5 começa sem seleção. Clique na linha de um concurso para visualizar suas 15 dezenas, ou use o botão do número pelo teclado.
 
 ## Falhas e Recuperação
 
@@ -66,3 +66,88 @@ As definições completas ficam no final da tela. Análises são consultas locai
 **Validar Esta Etapa** contém um roteiro de revisão. Marcações ficam somente nesta sessão e não avançam automaticamente o produto. A próxima etapa, após a auditoria dos indicadores, será analisar combinações de dezenas.
 
 Veja [Instalação](INSTALACAO.md), [Testes](TESTES.md) e [Plano de Construção](PLANO-DE-CONSTRUCAO.md).
+
+## Combinações de Dezenas
+
+Abra **Combinações**, escolha janela (recentes, completo ou intervalo), tamanho de 2 a 15 e tipo de consulta. Em **Grupo Específico**, informe exatamente a quantidade escolhida, com números distintos de 1 a 25 separados por espaço, vírgula ou ponto e vírgula. Clique em **Calcular Combinações**.
+
+O grupo conta uma ocorrência sempre que todas as suas dezenas estão presentes no mesmo concurso. A consulta específica pode mostrar zero; o ranking mostra somente grupos observados, ordenados por ocorrência decrescente e dezenas crescentes nos empates. Use **Anterior/Próxima** para páginas de 30 linhas.
+
+A tela informa amostra, intervalo efetivo, lacunas e revisão. A referência uniforme indica a chance teórica de inclusão daquele grupo em um sorteio e a contagem esperada na amostra; não é previsão. O progresso conta concursos processados; a ordenação final ainda pode levar tempo após atingir o total. **Cancelar Cálculo** descarta resultados parciais. O cálculo continua ao navegar para outra tela; volta a aparecer ao retornar. Reiniciar o serviço descarta cálculos/cache, preservando o histórico.
+
+Para validar: selecione apenas um concurso, consulte um par presente nele (contagem 1), depois um par com dezena ausente (0). Teste o ranking de 15 dezenas e confira o conjunto completo. Teste histórico completo com 8 dezenas e cancele durante o processamento.
+
+## Atalhos de Paginação
+
+Resultados e Combinações oferecem **Início**, página anterior, indicador **Página X de Y**, página seguinte e **Fim**. Início abre a primeira página; Fim abre a última diretamente, sem percorrer páginas intermediárias. Os atalhos ficam desabilitados na extremidade correspondente. Em Resultados, a ordem continua do concurso mais recente ao mais antigo e a busca por concurso mantém sua própria lista filtrada.
+
+Na lista de Combinações, a coluna **Por Concurso** sempre apresenta percentuais com duas casas decimais, por exemplo **66,67%** e **60,00%**. O arredondamento é somente de exibição.
+
+## Gerar Jogos por Texto — Etapa 6
+
+1. Abra **Gerar Jogos** e escreva o pedido ou use um dos quatro exemplos.
+2. Informe uma **Semente Opcional** para repetir um experimento. Sem semente, o serviço cria uma automaticamente.
+3. Clique em **Interpretar Texto**. Confira quantidade, janela efetiva, fixas, excluídas, filtros, revisão e classes congeladas. A janela padrão são os últimos 30 concursos.
+4. Se houver trecho desconhecido ou conflito, corrija o texto e interprete novamente. Nenhum trecho desconhecido é descartado silenciosamente.
+5. Clique em **Confirmar Regras e Gerar**. Confira os indicadores de cada jogo. Use **Copiar Jogos** ou **Exportar CSV** para guardar.
+
+Exemplos aceitos:
+
+- `Gere 10 jogos usando os últimos 30 concursos, com 7 quentes, 5 neutras e 3 frias`
+- `Gere 10 jogos com 8 pares, entre 4 e 6 primos, mantendo 01 e 13 e excluindo 25`
+- `Gere 20 jogos; histórico completo; fibonacci entre 3 e 5; soma entre 180 e 220`
+- `Gere 10 jogos; concursos 100 a 200; fixas 01 13; excluir 25; linha1 entre 2 e 4; coluna2 entre 1 e 4`
+
+Vocabulário dos filtros: pares, ímpares, primos, moldura, miolo, fibonacci, soma, sequência (maior sequência consecutiva), consecutivos (quantidade de pares adjacentes), repetidas, quentes, neutras, frias, linha1–linha5 e coluna1–coluna5. Use `8 pares`, `pares 8`, `entre 4 e 6 primos` ou `primos entre 4 e 6`. Para fixas/excluídas, use listas de dezenas; separe instruções por ponto e vírgula para evitar ambiguidades. É um interpretador local de vocabulário definido, sem IA externa. Expressões fora desse vocabulário devem ser reescritas.
+
+**Repetidas** compara cada jogo com o último concurso disponível da janela escolhida, identificado na revisão. Classes quentes/neutras/frias usam a classificação 8/9/8 daquela janela, congelada para a execução, com desempate por dezena crescente. Fibonacci é somente uma contagem/filtro opcional.
+
+Cada jogo tem 15 dezenas distintas, ordenadas e de 1 a 25. Nenhum jogo se repete na mesma execução. Limites: 10.000 jogos e 30 segundos. Se o universo acabar, o tempo terminar ou você cancelar, os jogos válidos já encontrados são mantidos e o motivo aparece. Alguns conflitos entre múltiplos filtros só são comprovados pela busca: isso pode resultar em zero jogos ou entrega parcial.
+
+A mesma semente, regras, algoritmo, referência e classes congeladas reproduzem a sequência. Um corte por tempo pode mudar a quantidade parcial. O CSV registra as dezenas, todos os indicadores, regras, janela, classes, referência, revisão, semente, algoritmo e estado da entrega. A semente sozinha não garante reprodução se os dados ou regras mudarem. Os jogos e a última revisão ficam na memória do serviço, sem alteração do histórico; nova geração substitui a anterior e reiniciar o serviço os descarta. Exporte para guardar.
+
+Os jogos são simulações: não registram apostas na Caixa e não têm vantagem probabilística demonstrada. Os testes retrospectivos com referência aleatória ainda pertencem à etapa 7.
+
+## Limite de Coincidência com o Histórico
+
+Jogos idênticos a qualquer concurso já presente no histórico local são sempre bloqueados, mesmo sem escrever essa regra. A regra padrão permite **no máximo 14 dezenas em comum** com cada concurso anterior.
+
+Para restringir mais, acrescente ao texto:
+
+`no máximo 13 dezenas em comum com qualquer concurso do histórico`
+
+Aceita limites de **10 a 14**. Máximo 13 exclui coincidências de 14 e 15; máximo 12 exclui 13, 14 e 15, e assim por diante. **Máximo 14** exclui somente jogos idênticos. Também aceita `sem repetir jogos anteriores` para declarar a proteção padrão. Limites explícitos repetidos ou fora da faixa bloqueiam a confirmação.
+
+O **Exemplo 4** combina 8 pares, 7 ímpares, entre 4 e 6 primos e máximo 13 dezenas em comum. Confira a regra em **Confira as Regras** antes de gerar. A coluna **Maior Coincidência Histórica** mostra o maior número de dezenas em comum encontrado para cada jogo, e o CSV registra esse valor, a regra e o histórico comparado.
+
+A comparação usa **todos os concursos disponíveis no SQLite**, não apenas a janela escolhida para frequências e indicadores. A revisão informa amostra, intervalo e eventuais lacunas do histórico comparado. Concursos ainda não importados não podem ser considerados; mantenha o histórico atualizado. Limites baixos podem impedir qualquer jogo ou atingir os 30 segundos, com entrega parcial e motivo. Excluir jogos anteriores não demonstra vantagem de acerto.
+
+A reprodução agora também depende do mesmo histórico completo, além das regras, semente, classes e referência. Exportações antigas com algoritmo v1 não têm essa proteção; novas gerações identificam algoritmo v2.
+
+## Modelos de Texto e Seleção
+
+Os botões agora descrevem o conteúdo: **Quentes e Frias**, **Fixas e Primos**, **Fibonacci e Soma** e **Pares e Histórico**. Ao clicar, o botão fica destacado e com marca de seleção; a mensagem abaixo identifica o modelo ativo. Selecionar outro modelo transfere a marcação. Ao editar o texto, todos ficam sem marcação, mesmo se você voltar a digitar o texto original. Alterar somente a semente não remove a seleção do modelo.
+
+## Repetição entre Concursos Consecutivos
+
+Em **Análises**, a seção **Repetição entre Concursos Consecutivos** mostra quantas dezenas do concurso anterior reapareceram no seguinte: 1→2, 2→3, 3→4 etc. A tabela inclui 7 a 14 dezenas e também 5, 6 e 15 para cobrir todo o intervalo possível. Mostra ocorrências e percentual da janela, percentual do histórico e referência matemática, com amostras válidas explícitas.
+
+Somente concursos consecutivos pelo número são comparados. O primeiro concurso e os concursos sem antecessor disponível não entram no denominador. O anterior pode estar fora da janela escolhida. Essa análise é diferente do teto da geração, que compara um candidato contra todos os concursos históricos.
+
+Na conferência em 27/10/2026, a base de 3.814 concursos continha 3.813 pares válidos: exatamente 9 dezenas repetiram em 1.237 pares (32,44%). Sob sorteios independentes e uniformes, a referência para exatamente 9 é 32,15%, e a média de repetição é 9 dezenas. Os valores históricos mudam com a atualização da base. Frequência não garante repetição no próximo concurso. Referências menores que 0,01% aparecem como `<0,01` na tabela para não aparentarem zero.
+
+## Datas e Última Importação
+
+O Histórico de Concursos mostra **Data do Sorteio** ao lado do número, no formato DD/MM/AAAA. Essa é a data oficial do sorteio, não a data em que você importou. Os dados anteriores ao recurso são preservados; datas ainda ausentes aparecem como **Não informada**.
+
+Se houver datas antigas ausentes, **Atualizar Resultados** baixa o XLSX oficial completo para preenchê-las de uma só vez, sem duplicar concursos ou alterar suas dezenas. Confira o resumo e confirme. Nas atualizações seguintes, com todas as datas presentes, volta à busca somente dos concursos novos e lacunas. Datas já preenchidas com informação divergente são preservadas e sinalizadas, sem correção silenciosa. Uma planilha antiga sem coluna de data continua aceita; se a coluna existir, datas vazias ou inválidas rejeitam a linha.
+
+Quando houver de **1 a 10 concursos novos**, a revisão apresenta número, data e as 15 dezenas de cada um **antes de incluir no SQLite**. Acima de 10, mantém o resumo e a confirmação, sem listar todos. Não mostrar linhas quando não há concursos novos é esperado, inclusive em preenchimento apenas de datas.
+
+A informação **Última importação confirmada** aparece ao abrir Resultados, com dia, mês, ano, hora, minuto e segundo, no horário de Brasília. Vem do SQLite e permanece após reiniciar. Uma consulta, falha ou revisão descartada não atualiza esse horário; uma confirmação concluída o atualiza, mesmo sem novos concursos. Sem importações confirmadas, a tela informa isso explicitamente.
+
+## Selecionar um Concurso no Volante
+
+Em **Resultados**, clique em qualquer ponto da linha de um concurso ou no seu número. As 15 dezenas ficam marcadas no volante e a identificação mostra concurso e data do sorteio. A linha também fica destacada. Para usar pelo teclado, dê foco ao botão do número e pressione Enter ou Espaço.
+
+O volante começa sem seleção. **Limpar Volante** remove a marcação; mudar página, busca ou revisão da base também limpa a seleção. No computador, ele acompanha a rolagem da lista; em telas menores, selecionar um concurso leva a visualização até o volante. Esse recurso é somente visual e não modifica jogos nem o SQLite.

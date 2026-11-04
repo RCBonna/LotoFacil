@@ -3,6 +3,8 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   ChevronLeft,
+  ChevronsLeft,
+  ChevronsRight,
   ChevronRight,
   Database,
   ExternalLink,
@@ -13,9 +15,24 @@ import {
   X,
 } from 'lucide-react';
 import { request } from './api';
-import type { Connection, Job, ResultsPage } from './api';
+import type { Connection, Job, ResultsPage, Draw } from './api';
 
 const busyStates = ['running', 'applying', 'cancelling'];
+const drawDate = (value?: string | null) =>
+  value ? value.split('-').reverse().join('/') : 'Não informada';
+const importDate = (value?: string | null) =>
+  value
+    ? new Date(value).toLocaleString('pt-BR', {
+        timeZone: 'America/Sao_Paulo',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      })
+    : 'Nenhuma importação confirmada';
 const number = (value: number) => value.toLocaleString('pt-BR');
 
 export function Results({
@@ -33,14 +50,16 @@ export function Results({
   const [pollEpoch, setPollEpoch] = useState(0);
   const [search, setSearch] = useState('');
   const [contest, setContest] = useState<number | undefined>();
-  const [cursors, setCursors] = useState<(number | undefined)[]>([undefined]);
+  const [page, setPage] = useState(0);
+  const [selectedDraw, setSelectedDraw] = useState<Draw | null>(null);
+  const board = useRef<HTMLElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const mounted = useRef(true);
   const lastCompleted = useRef('');
   const summary = connection.summary;
   const online = connection.state === 'online';
   const busy = starting || (!!job && (busyStates.includes(job.state) || job.state === 'review'));
-  const before = cursors[cursors.length - 1];
+  const lastPage = Math.max(0, Math.ceil((contest ? 1 : (summary?.total ?? 0)) / 30) - 1);
 
   useEffect(() => {
     mounted.current = true;
@@ -98,7 +117,7 @@ export function Results({
   useEffect(() => {
     if (job?.state === 'completed' && lastCompleted.current !== job.id) {
       lastCompleted.current = job.id;
-      setCursors([undefined]);
+      setPage(0);
       setContest(undefined);
       setSearch('');
       void onRefresh();
@@ -111,8 +130,9 @@ export function Results({
     let disposed = false;
     const timeout = window.setTimeout(() => controller.abort(), 8000);
     setLoading(true);
+    setSelectedDraw(null);
     const params = new URLSearchParams();
-    if (before) params.set('before', String(before));
+    params.set('page', String(page));
     if (contest) params.set('contest', String(contest));
     void request<ResultsPage>(`/results?${params}`, { signal: controller.signal })
       .then((value) => {
@@ -140,7 +160,15 @@ export function Results({
       controller.abort();
       clearTimeout(timeout);
     };
-  }, [online, summary?.revision, before, contest]);
+  }, [online, summary?.revision, page, contest]);
+
+  function selectDraw(draw: Draw) {
+    if (loading) return;
+    setSelectedDraw(draw);
+    if (window.matchMedia('(max-width: 1100px)').matches) {
+      requestAnimationFrame(() => board.current?.scrollIntoView({ block: 'start' }));
+    }
+  }
 
   async function start(path: string, file?: File) {
     setError('');
@@ -247,6 +275,16 @@ export function Results({
           </button>
         </div>
       )}
+      <p className="last-import">
+        Última importação confirmada: <strong>{importDate(summary?.last_import_at)}</strong>
+        {summary?.last_import_at && <span> · horário de Brasília</span>}
+      </p>
+      {!!summary?.dates_missing && (
+        <p className="date-note">
+          {number(summary.dates_missing)} concursos ainda sem data. Use Atualizar Resultados para
+          conferir e preencher as datas a partir do histórico oficial.
+        </p>
+      )}
       {job && (
         <section className="import-review" aria-labelledby="import-heading">
           <div className="panel-heading">
@@ -308,6 +346,48 @@ export function Results({
                     </div>
                   )}
                 </dl>
+                {!!job.report.dates_completed && (
+                  <p>
+                    {number(job.report.dates_completed)} datas de concursos já existentes{' '}
+                    {job.state === 'completed' ? 'preenchidas' : 'serão preenchidas'}, sem alterar
+                    as dezenas.
+                  </p>
+                )}
+                {job.state === 'review' &&
+                  job.report.new > 0 &&
+                  job.report.new <= 10 &&
+                  !!job.report.preview_draws?.length && (
+                    <section className="small-import-preview" aria-labelledby="new-draws-heading">
+                      <h3 id="new-draws-heading">Concursos Antes da Inclusão</h3>
+                      <div
+                        className="results-table-wrap"
+                        tabIndex={0}
+                        role="region"
+                        aria-label="Concursos novos para conferência"
+                      >
+                        <table className="results-table">
+                          <thead>
+                            <tr>
+                              <th>Concurso</th>
+                              <th>Data do Sorteio</th>
+                              <th>Dezenas Sorteadas</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {job.report.preview_draws.map((draw) => (
+                              <tr key={draw.contest}>
+                                <th scope="row">{draw.contest}</th>
+                                <td>{drawDate(draw.draw_date)}</td>
+                                <td>
+                                  {draw.numbers.map((n) => String(n).padStart(2, '0')).join(' · ')}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
+                  )}
                 {job.report.issues.length > 0 && (
                   <details className="import-issues">
                     <summary>
@@ -330,8 +410,8 @@ export function Results({
             {job.state === 'review' && (
               <>
                 <p className="review-explanation">
-                  Somente concursos novos e válidos serão incluídos. Repetidos e divergências não
-                  substituirão dados existentes.
+                  Concursos novos e válidos serão incluídos; datas ausentes poderão ser preenchidas.
+                  Repetidos e divergências não substituirão dados existentes.
                 </p>
                 <div className="action-group">
                   <button
@@ -393,7 +473,7 @@ export function Results({
                     return;
                   }
                   setContest(search ? Number(search) : undefined);
-                  setCursors([undefined]);
+                  setPage(0);
                 }}
               >
                 <label htmlFor="contest-filter">Buscar Concurso</label>
@@ -416,7 +496,7 @@ export function Results({
                       onClick={() => {
                         setContest(undefined);
                         setSearch('');
-                        setCursors([undefined]);
+                        setPage(0);
                       }}
                     >
                       Limpar
@@ -430,10 +510,13 @@ export function Results({
                 aria-label="Tabela de resultados, role horizontalmente para ver todas as dezenas"
               >
                 <table className="results-table">
-                  <caption className="sr-only">Concurso e 15 dezenas em ordem crescente</caption>
+                  <caption className="sr-only">
+                    Concurso, data do sorteio e 15 dezenas em ordem crescente
+                  </caption>
                   <thead>
                     <tr>
                       <th scope="col">Concurso</th>
+                      <th scope="col">Data do Sorteio</th>
                       {Array.from({ length: 15 }, (_, i) => (
                         <th key={i} scope="col">
                           D{String(i + 1).padStart(2, '0')}
@@ -443,8 +526,29 @@ export function Results({
                   </thead>
                   <tbody>
                     {rows.rows.map((draw) => (
-                      <tr key={draw.contest}>
-                        <th scope="row">{draw.contest}</th>
+                      <tr
+                        key={draw.contest}
+                        className={
+                          selectedDraw?.contest === draw.contest ? 'selected-draw' : undefined
+                        }
+                        onClick={() => selectDraw(draw)}
+                      >
+                        <th scope="row">
+                          <button
+                            type="button"
+                            className="contest-select"
+                            aria-label={`Ver concurso ${draw.contest} no volante`}
+                            aria-pressed={selectedDraw?.contest === draw.contest}
+                            disabled={loading}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              selectDraw(draw);
+                            }}
+                          >
+                            {draw.contest}
+                          </button>
+                        </th>
+                        <td>{drawDate(draw.draw_date)}</td>
                         {draw.numbers.map((n, i) => (
                           <td key={i}>{String(n).padStart(2, '0')}</td>
                         ))}
@@ -464,22 +568,40 @@ export function Results({
               <div className="pagination">
                 <button
                   className="button button-secondary"
-                  disabled={loading || cursors.length === 1}
-                  onClick={() => setCursors((previous) => previous.slice(0, -1))}
+                  aria-label="Ir para a primeira página"
+                  disabled={loading || page === 0}
+                  onClick={() => setPage(0)}
+                >
+                  <ChevronsLeft size={15} />
+                  Início
+                </button>
+                <button
+                  className="button button-secondary"
+                  disabled={loading || page === 0}
+                  onClick={() => setPage((previous) => previous - 1)}
                 >
                   <ChevronLeft size={15} />
                   Mais Recentes
                 </button>
-                <span>Até 30 por página</span>
+                <span aria-live="polite">
+                  Página {page + 1} de {lastPage + 1}
+                </span>
                 <button
                   className="button button-secondary"
-                  disabled={loading || !rows.next_before}
-                  onClick={() =>
-                    setCursors((previous) => [...previous, rows.next_before ?? undefined])
-                  }
+                  disabled={loading || page >= lastPage}
+                  onClick={() => setPage((previous) => previous + 1)}
                 >
                   Mais Antigos
                   <ChevronRight size={15} />
+                </button>
+                <button
+                  className="button button-secondary"
+                  aria-label="Ir para a última página"
+                  disabled={loading || page >= lastPage}
+                  onClick={() => setPage(lastPage)}
+                >
+                  Fim
+                  <ChevronsRight size={15} />
                 </button>
               </div>
             </>
@@ -494,7 +616,7 @@ export function Results({
               <h3>Seu Histórico Começa Aqui</h3>
               <p>
                 Busque o histórico oficial na Caixa ou importe uma planilha XLSX. Revise os dados
-                antes de gravar o concurso e as 15 dezenas sorteadas.
+                antes de gravar o concurso, a data e as 15 dezenas sorteadas.
               </p>
               <a
                 className="text-button"
@@ -512,26 +634,52 @@ export function Results({
             <p>
               {summary?.missing
                 ? `${number(summary.missing)} concursos ausentes até o último registro local. Use Atualizar Resultados para preencher as lacunas.`
-                : 'Os arquivos originais são preservados. Nenhuma data, premiação ou informação extra é guardada na tabela de resultados.'}
+                : 'Os arquivos originais são preservados. A tabela guarda concurso, data do sorteio e 15 dezenas; não guarda premiação.'}
             </p>
           </div>
         </section>
-        <aside className="board-panel" aria-labelledby="board-heading">
+        <aside className="board-panel" ref={board} aria-labelledby="board-heading">
           <div className="board-title">
             <Grid2X2 size={17} />
             <h2 id="board-heading">O Volante</h2>
           </div>
-          <p>25 dezenas. Cada jogo simples reúne 15 delas.</p>
+          <p>
+            {selectedDraw
+              ? `Concurso ${selectedDraw.contest} · ${drawDate(selectedDraw.draw_date)}`
+              : 'Clique em um concurso para visualizar as 15 dezenas sorteadas.'}
+          </p>
           <div
             className="lottery-board"
             role="img"
-            aria-label="Referência estática do volante da Lotofácil: números de 1 a 25, em cinco linhas e cinco colunas. Nenhuma dezena selecionada."
+            aria-label={
+              selectedDraw
+                ? `Volante do concurso ${selectedDraw.contest}, ${drawDate(selectedDraw.draw_date)}. Dezenas sorteadas: ${selectedDraw.numbers.map((n) => String(n).padStart(2, '0')).join(', ')}.`
+                : 'Volante da Lotofácil, de 1 a 25. Nenhum concurso selecionado.'
+            }
           >
             {Array.from({ length: 25 }, (_, i) => (
-              <span key={i}>{String(i + 1).padStart(2, '0')}</span>
+              <span
+                key={i}
+                className={selectedDraw?.numbers.includes(i + 1) ? 'is-drawn' : undefined}
+              >
+                {String(i + 1).padStart(2, '0')}
+              </span>
             ))}
           </div>
-          <span className="board-caption">Referência visual · sem seleção</span>
+          <span className="board-caption" role="status">
+            {selectedDraw
+              ? `Concurso ${selectedDraw.contest} · 15 dezenas marcadas`
+              : 'Nenhum concurso selecionado'}
+          </span>
+          {selectedDraw && (
+            <button
+              type="button"
+              className="button button-secondary clear-board"
+              onClick={() => setSelectedDraw(null)}
+            >
+              Limpar Volante
+            </button>
+          )}
           <div className="board-explanation">
             <h3>Dados Antes dos Indicadores</h3>
             <p>
@@ -550,7 +698,7 @@ export function Results({
           </div>
           <div>
             <dt>Dados de cada concurso</dt>
-            <dd>Número + 15 dezenas</dd>
+            <dd>Número + data + 15 dezenas</dd>
           </div>
           <div>
             <dt>Armazenamento</dt>

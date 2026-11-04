@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ArrowRight, ChartNoAxesCombined, Info, ListFilter, RefreshCw } from 'lucide-react';
 import { request } from './api';
+import { Repetition } from './Repetition';
 import type { Analysis, Connection, Metric } from './api';
 
 const labels: Record<string, string> = {
@@ -231,6 +232,7 @@ export function Analytics({
                 </p>
               )}
           </div>
+          <Repetition analysis={analysis} />
           <div className="analysis-extremes">
             <p>
               <strong>Mais Frequentes</strong>

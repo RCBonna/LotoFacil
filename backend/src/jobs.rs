@@ -90,10 +90,10 @@ mod tests {
         };
         let requests = Arc::new(Mutex::new(Vec::<i64>::new()));
         let app = Router::new()
-            .route("/api/lotofacil", get(|| async { Json(serde_json::json!({"numero":5,"listaDezenas":(1..=15).map(|n|format!("{n:02}")).collect::<Vec<_>>()})) }))
+            .route("/api/lotofacil", get(|| async { Json(serde_json::json!({"numero":5,"dataApuracao":"28/10/2026","listaDezenas":(1..=15).map(|n|format!("{n:02}")).collect::<Vec<_>>()})) }))
             .route("/api/lotofacil/{id}", get(|State(requests): State<Arc<Mutex<Vec<i64>>>>, Path(id):Path<i64>| async move {
                 requests.lock().await.push(id);
-                Json(serde_json::json!({"numero":id,"listaDezenas":(1..=15).map(|n|format!("{n:02}")).collect::<Vec<_>>()}))
+                Json(serde_json::json!({"numero":id,"dataApuracao":"28/10/2026","listaDezenas":(1..=15).map(|n|format!("{n:02}")).collect::<Vec<_>>()}))
             })).with_state(requests.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -106,7 +106,11 @@ mod tests {
             .apply(
                 &Parsed {
                     draws: [1, 3]
-                        .map(|n| crate::domain::Draw::new(n, (1..=15).collect()).unwrap())
+                        .map(|n| {
+                            let mut d = crate::domain::Draw::new(n, (1..=15).collect()).unwrap();
+                            d.draw_date = Some("2026-10-28".into());
+                            d
+                        })
                         .to_vec(),
                     ..Parsed::default()
                 },
@@ -252,7 +256,7 @@ impl Jobs {
             .all()
             .await
             .map_err(|_| "Falha ao consultar o histórico local.")?;
-        if !update || existing.is_empty() {
+        if !update || existing.is_empty() || existing.values().any(|d| d.draw_date.is_none()) {
             self.progress(id, 0, 0, "Baixando o histórico oficial em XLSX…")
                 .await;
             let bytes = self.source.download(&base, cancel).await?;
@@ -357,8 +361,8 @@ impl Jobs {
                     Ok(report) => {
                         slot.job.state = JobStatus::Completed;
                         slot.job.message = format!(
-                            "Concluído: {} concursos incluídos. Repetidos e divergências foram preservados.",
-                            report.added
+                            "Concluído: {} concursos incluídos. {} datas antigas preenchidas. Repetidos e divergências foram preservados.",
+                            report.added, report.dates_completed
                         );
                         slot.job.report = Some(report);
                     }

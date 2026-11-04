@@ -15,6 +15,8 @@ pub struct Caixa {
 #[derive(Deserialize)]
 struct Payload {
     numero: i64,
+    #[serde(rename = "dataApuracao")]
+    date: Option<String>,
     #[serde(rename = "listaDezenas")]
     numbers: Vec<String>,
 }
@@ -152,10 +154,16 @@ fn decode(bytes: &[u8]) -> Result<Draw, String> {
     let payload: Payload = serde_json::from_slice(bytes)
         .map_err(|_| "Resultado oficial em formato inesperado.".to_string())?;
     let numbers: Result<Vec<i64>, _> = payload.numbers.iter().map(|n| n.parse()).collect();
-    Draw::new(
+    let mut draw = Draw::new(
         payload.numero,
         numbers.map_err(|_| "Dezenas oficiais inválidas.".to_string())?,
-    )
+    )?;
+    draw.draw_date = payload
+        .date
+        .as_deref()
+        .map(crate::domain::parse_date)
+        .transpose()?;
+    Ok(draw)
 }
 
 #[cfg(test)]

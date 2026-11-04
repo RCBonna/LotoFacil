@@ -3,6 +3,8 @@ export const REVIEW_VERSION = revision.trim();
 
 export interface Summary {
   total: number;
+  last_import_at?: string | null;
+  dates_missing?: number;
   first_contest: number | null;
   last_contest: number | null;
   missing: number;
@@ -15,6 +17,7 @@ export interface Connection {
   summary?: Summary;
 }
 export interface Draw {
+  draw_date?: string | null;
   contest: number;
   numbers: number[];
 }
@@ -86,6 +89,8 @@ export interface ResultsPage {
   next_before: number | null;
 }
 export interface Report {
+  dates_completed?: number;
+  preview_draws?: Draw[];
   new: number;
   unchanged: number;
   rejected: number;

@@ -1,0 +1,65 @@
+import { test, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { readFileSync } from 'node:fs';
+for (const width of [390, 768, 1440])
+  test(`geração, revisão e CSV em ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('http://127.0.0.1:4780/');
+    await page.getByRole('button', { name: 'Gerar Jogos', exact: true }).click();
+    await expect(page.locator('.generation-examples button[aria-pressed="true"]')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Fixas e Primos', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Fixas e Primos', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await page.getByRole('button', { name: 'Pares e Histórico', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Fixas e Primos', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+    await expect(
+      page.getByRole('button', { name: 'Pares e Histórico', exact: true })
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByLabel('Descreva os Jogos')).toHaveValue(
+      /8 pares; 7 ímpares; entre 4 e 6 primos/
+    );
+    await page.getByLabel('Semente Opcional').fill('teste-ui');
+    await expect(
+      page.getByRole('button', { name: 'Pares e Histórico', exact: true })
+    ).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Interpretar Texto', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Confira as Regras' })).toBeVisible();
+    await expect(page.getByText(/Coincidência histórica: no máximo/)).toContainText('13 dezenas');
+    await expect(page.getByRole('button', { name: 'Confirmar Regras e Gerar' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Confirmar Regras e Gerar' }).click();
+    await expect(page.getByRole('button', { name: 'Exportar CSV' })).toBeEnabled();
+    await expect(page.getByRole('status').filter({ hasText: '10 de 10 jogos' })).toBeVisible();
+    expect(await page.locator('.generation-output tbody tr').count()).toBe(10);
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Exportar CSV' }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/lotofacil-jogos-.+\.csv/);
+    const csv = readFileSync((await download.path())!, 'utf8');
+    expect(csv).toContain('Classes Congeladas');
+    expect(csv).toContain('Histórico Comparado');
+    expect(csv).toContain('max_historical_overlap');
+    await expect(
+      page.getByRole('columnheader', { name: 'Maior Coincidência Histórica' })
+    ).toBeVisible();
+    expect(csv).toContain('teste-ui');
+    expect(csv.split('\r\n')).toHaveLength(11);
+    const axe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+      .analyze();
+    expect(axe.violations).toEqual([]);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+    ).toBeTruthy();
+    await page.screenshot({ path: `.local/qa/generation-${width}.png` });
+    await page.getByLabel('Descreva os Jogos').fill('Gere 10 jogos com magia');
+    await expect(page.locator('.generation-examples button[aria-pressed="true"]')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Confira as Regras' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Interpretar Texto', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Corrija Antes de Gerar' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Confirmar Regras e Gerar' })).toBeDisabled();
+  });

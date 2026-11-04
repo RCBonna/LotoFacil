@@ -22,9 +22,11 @@ test.beforeEach(async ({ page }) => {
 
 test('estado vazio real, sem resultados ou importação fictícios', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('status')).toHaveText('Serviço conectado');
+  await expect(page.locator('.connection-strip').getByRole('status')).toHaveText(
+    'Serviço conectado'
+  );
   await expect(page.getByRole('heading', { name: 'Seu Histórico Começa Aqui' })).toBeVisible();
-  await expect(page.getByRole('img', { name: /Referência estática/ })).toBeVisible();
+  await expect(page.getByRole('img', { name: /Volante da Lotofácil/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Importar Planilha' })).toBeEnabled();
   await expect(page.getByRole('link', { name: 'Consultar a Fonte Oficial' })).toHaveAttribute(
     'href',
@@ -40,10 +42,14 @@ test('falha de rede é recuperável na mesma tela', async ({ page }) => {
       : route.fulfill({ json: { status: 'ok', version: '0.1.0', review_version: revision } })
   );
   await page.goto('/');
-  await expect(page.getByRole('status')).toHaveText('Serviço indisponível');
+  await expect(page.locator('.connection-strip').getByRole('status')).toHaveText(
+    'Serviço indisponível'
+  );
   offline = false;
   await page.getByRole('button', { name: 'Verificar Conexão' }).click();
-  await expect(page.getByRole('status')).toHaveText('Serviço conectado');
+  await expect(page.locator('.connection-strip').getByRole('status')).toHaveText(
+    'Serviço conectado'
+  );
 });
 
 test('resposta incompatível não é tratada como serviço pronto', async ({ page }) => {
@@ -51,7 +57,9 @@ test('resposta incompatível não é tratada como serviço pronto', async ({ pag
     route.fulfill({ json: { phase: 'other-version', storage_ready: true } })
   );
   await page.goto('/');
-  await expect(page.getByRole('status')).toHaveText('Serviço indisponível');
+  await expect(page.locator('.connection-strip').getByRole('status')).toHaveText(
+    'Serviço indisponível'
+  );
 });
 
 test('resposta HTML inesperada não quebra a tela', async ({ page }) => {
@@ -59,7 +67,9 @@ test('resposta HTML inesperada não quebra a tela', async ({ page }) => {
     route.fulfill({ contentType: 'text/html', body: '<html>Erro do proxy</html>' })
   );
   await page.goto('/');
-  await expect(page.getByRole('status')).toHaveText('Serviço indisponível');
+  await expect(page.locator('.connection-strip').getByRole('status')).toHaveText(
+    'Serviço indisponível'
+  );
   await expect(page.getByRole('heading', { name: 'Resultados', exact: true })).toBeVisible();
 });
 
@@ -67,7 +77,10 @@ test('timeout libera uma nova tentativa', async ({ page }) => {
   await page.route('**/api/health', () => {});
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Verificando…' })).toBeDisabled();
-  await expect(page.getByRole('status')).toHaveText('Serviço indisponível', { timeout: 12000 });
+  await expect(page.locator('.connection-strip').getByRole('status')).toHaveText(
+    'Serviço indisponível',
+    { timeout: 12000 }
+  );
   await expect(page.getByRole('button', { name: 'Verificar Conexão' })).toBeEnabled();
 });
 
@@ -173,7 +186,9 @@ test('preview de arquivo exige confirmação e atualiza histórico após gravar'
     });
   });
   await page.goto('/');
-  await expect(page.getByRole('status')).toHaveText('Serviço conectado');
+  await expect(page.locator('.connection-strip').getByRole('status')).toHaveText(
+    'Serviço conectado'
+  );
   await page.locator('input[type=file]').setInputFiles({
     name: 'teste.xlsx',
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -189,7 +204,9 @@ test('preview de arquivo exige confirmação e atualiza histórico após gravar'
 
 test('rejeita extensão não suportada sem enviar arquivo', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('status')).toHaveText('Serviço conectado');
+  await expect(page.locator('.connection-strip').getByRole('status')).toHaveText(
+    'Serviço conectado'
+  );
   await page
     .locator('input[type=file]')
     .setInputFiles({ name: 'teste.txt', mimeType: 'text/plain', buffer: Buffer.from('invalid') });
@@ -206,7 +223,9 @@ for (const [name, width, height] of [
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto('/');
-    await expect(page.getByRole('status')).toHaveText('Serviço conectado');
+    await expect(page.locator('.connection-strip').getByRole('status')).toHaveText(
+      'Serviço conectado'
+    );
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
     ).toBe(true);

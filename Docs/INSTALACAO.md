@@ -87,3 +87,35 @@ Para uma cópia de segurança manual nesta etapa, encerre o serviço com Ctrl+C 
 - **Porta ocupada:** encerre a instância anterior deste projeto. A aplicação falha explicitamente em vez de mudar silenciosamente de porta.
 - **Serviço indisponível:** verifique o terminal do backend; a tela espera até oito segundos e permite nova tentativa.
 - **Versão incompatível:** pare instâncias antigas e reinicie frontend/backend do mesmo checkout.
+
+## Combinações — Instalação e Recursos
+
+Etapa 5 não adiciona dependências, serviços externos ou migração SQLite. Atualize frontend e backend juntos seguindo o procedimento de versão acima. Motor usa memória transitória limitada pelo universo de grupos de 25 dezenas; reserve memória livre para cerca de 100 MiB de vetores, além do runtime, histórico e navegador. Não precisa preparar novas pastas; reinício apaga somente cálculos/cache.
+
+## Atualização de Paginação
+
+Sem novas dependências ou migração de banco. Para os atalhos Início/Fim em Resultados, recompilar e reiniciar frontend/backend juntos: a interface usa o novo parâmetro `page` da API local. Seguir o procedimento de atualização de versão desta documentação.
+
+## Geração de Jogos — Atualização
+
+Etapa 6 usa o mesmo Rust/React, sem novos pacotes, chaves, serviços externos ou migração do SQLite. Recompile e reinicie frontend/backend juntos seguindo o procedimento de versão. Exportações CSV são salvas pelo navegador no local escolhido; jogos não são persistidos automaticamente no banco. A geração usa uma thread de trabalho, no máximo 30 segundos por execução e 10.000 jogos em memória; o histórico oficial não é alterado.
+
+## Proteção Histórica da Geração
+
+Atualize frontend e backend juntos e reinicie seguindo o procedimento de versão. Algoritmo v2 adiciona bloqueio padrão de jogos já sorteados e teto opcional de coincidência histórica, sem migração nem novas dependências. A geração mantém uma máscara u32 por concurso em memória; o custo de CPU aumenta com o histórico e a quantidade de candidatos, respeitando o orçamento de execução existente.
+
+## Atualização dos Modelos e da Análise de Repetição
+
+Sem novas dependências, migração ou serviço externo. Recompile frontend/backend e reinicie conforme o procedimento de versão. A seção nova reutiliza a API de indicadores existente; a recompilação do backend mantém a mesma versão de auditoria do frontend.
+
+## Atualização para Banco com Datas (Esquema 2)
+
+Encerre o serviço e faça uma cópia consistente do diretório de dados antes da primeira inicialização desta versão. Recompile frontend/backend juntos e reinicie pelo procedimento de versão. A migração 1→2 é automática e transacional; o binário antigo recusa o esquema 2. Para voltar à versão antiga, preserve o banco atual e restaure a cópia anterior completa com o serviço parado; não tente remover a coluna manualmente.
+
+Dados continuam em LOCALAPPDATA/LotoFacil, fora do OneDrive. Registros antigos começam com data ausente; Atualizar Resultados oferece preenchimento pelo XLSX oficial, com revisão/confirmacão. Não exige novos pacotes do produto. O teste isolado `tests/reference_dates.py` usa Python e openpyxl apenas para gerar as planilhas de teste, além do backend release compilado e porta 4780 livre; não modifica o banco pessoal.
+
+Nesta entrega foi criada cópia anterior à migração em `%LOCALAPPDATA%/LotoFacil/backups/before-dates-20261028-073252-0.db`, validada por integrity_check. O histórico oficial foi conferido e as 3.815 datas preenchidas, sem inclusão de concursos nem alteração das dezenas.
+
+## Atualização do Volante Interativo
+
+Sem novas dependências, migrações ou alteração dos dados. Recompile frontend/backend e reinicie conforme o procedimento de versão. A seleção é temporária da página; recarregar ou sair da tela a descarta.

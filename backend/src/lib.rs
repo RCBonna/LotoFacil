@@ -1,5 +1,7 @@
 pub mod analytics;
+pub mod combinations;
 pub mod domain;
+pub mod generation;
 pub mod imports;
 pub mod jobs;
 pub mod source;
@@ -82,6 +84,7 @@ async fn analytics(
 
 #[derive(Deserialize)]
 struct ResultsQuery {
+    page: Option<usize>,
     before: Option<i64>,
     contest: Option<i64>,
 }
@@ -89,7 +92,9 @@ async fn results(
     State(jobs): State<Jobs>,
     Query(query): Query<ResultsQuery>,
 ) -> ApiResult<serde_json::Value> {
-    if query.before.is_some_and(|n| n < 1)
+    if query.page.is_some_and(|p| p > 33_333)
+        || (query.page.is_some() && query.before.is_some())
+        || query.before.is_some_and(|n| n < 1)
         || query.contest.is_some_and(|n| !(1..=1_000_000).contains(&n))
     {
         return Err(error(
@@ -98,11 +103,12 @@ async fn results(
             "Informe um número de concurso válido.",
         ));
     }
-    let rows = jobs
-        .storage
-        .page(query.before, query.contest)
-        .await
-        .map_err(db_error)?;
+    let rows = if let Some(page) = query.page {
+        jobs.storage.page_number(page, query.contest).await
+    } else {
+        jobs.storage.page(query.before, query.contest).await
+    }
+    .map_err(db_error)?;
     let next_before = if rows.len() == 30 {
         rows.last().map(|r| r.contest)
     } else {
@@ -174,6 +180,8 @@ async fn local_request(request: Request, next: Next) -> Response {
 }
 
 pub fn app(frontend: PathBuf, jobs: Jobs) -> Router {
+    let combinations = combinations::router(jobs.storage.clone());
+    let generation = generation::router(jobs.storage.clone());
     let api = Router::new()
         .route(
             "/health",
@@ -188,6 +196,8 @@ pub fn app(frontend: PathBuf, jobs: Jobs) -> Router {
         .route("/status", get(status))
         .route("/results", get(results))
         .route("/analytics", get(analytics))
+        .merge(combinations)
+        .merge(generation)
         .route("/imports/file", post(file))
         .route("/imports/official", post(official))
         .route("/imports/update", post(update))

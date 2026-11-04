@@ -269,3 +269,75 @@ main {
     gap: 16px;
   }
 }
+
+.last-import {
+  margin: 0 0 16px;
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+}
+.last-import strong {
+  color: var(--color-text);
+  font-weight: 500;
+}
+.date-note {
+  font-size: 0.8125rem;
+  margin: 0 0 20px;
+  max-width: 75ch;
+  color: var(--color-muted);
+}
+.small-import-preview {
+  margin: 20px 0;
+}
+.small-import-preview h3 {
+  font-size: 0.875rem;
+  margin-bottom: 12px;
+}
+.results-table td {
+  white-space: nowrap;
+}
+
+.results-table tbody tr:has(.contest-select) {
+  cursor: pointer;
+}
+.results-table tbody tr.selected-draw > * {
+  background: var(--color-selected);
+}
+.contest-select {
+  padding: 2px 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--color-link);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.contest-select:hover {
+  color: var(--color-white);
+}
+.lottery-board span.is-drawn {
+  background: var(--color-primary);
+  border-color: var(--color-link);
+  color: var(--color-white);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.clear-board {
+  margin-top: 16px;
+  width: 100%;
+  font-size: 0.75rem;
+}
+@media (min-width: 1101px) {
+  .board-panel {
+    position: sticky;
+    top: 16px;
+    align-self: start;
+  }
+}
+@media (min-width: 901px) and (max-width: 1100px) {
+  .clear-board {
+    grid-column: 2;
+  }
+}

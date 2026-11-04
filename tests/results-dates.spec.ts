@@ -1,0 +1,84 @@
+import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+const version = readFileSync(new URL('../VERSION', import.meta.url), 'utf8').trim();
+for (const n of [10, 11])
+  test(`resultados com datas e revisão de ${n} concursos`, async ({ page }) => {
+    const draws = Array.from({ length: n }, (_, i) => ({
+      contest: i + 2,
+      draw_date: '2026-10-28',
+      numbers: Array.from({ length: 15 }, (_, j) => j + 1),
+    }));
+    const summary = {
+      total: 1,
+      first_contest: 1,
+      last_contest: 1,
+      missing: 0,
+      revision: 1,
+      last_import_at: '2026-10-28T10:20:30Z',
+      dates_missing: 0,
+    };
+    const job = {
+      id: 'dates-test',
+      state: 'review',
+      source: 'Atualização Caixa',
+      message: 'Confira antes de gravar.',
+      done: n,
+      total: n,
+      report: {
+        new: n,
+        unchanged: 0,
+        rejected: 0,
+        conflicts: 0,
+        added: 0,
+        dates_completed: 0,
+        preview_draws: n <= 10 ? draws : [],
+        issues: [],
+        issues_truncated: false,
+      },
+    };
+    let saved = false;
+    await page.route('**/api/**', (route) => {
+      const p = new URL(route.request().url()).pathname;
+      const body =
+        p === '/api/health'
+          ? { status: 'ok', version: '0.1.0', review_version: version }
+          : p === '/api/status'
+            ? { phase: 'data', storage_ready: true, import_available: true, summary }
+            : p === '/api/results'
+              ? {
+                  rows: [
+                    {
+                      contest: 1,
+                      draw_date: '2026-10-27',
+                      numbers: Array.from({ length: 15 }, (_, i) => i + 1),
+                    },
+                  ],
+                  next_before: null,
+                }
+              : p === '/api/tasks/current'
+                ? null
+                : p === '/api/imports/update'
+                  ? job
+                  : p.endsWith('/confirm')
+                    ? ((saved = true), { ...job, state: 'completed' })
+                    : job;
+      return route.fulfill({ json: body });
+    });
+    await page.goto('/');
+    await expect(page.getByText(/Última importação confirmada:/)).toContainText('28/10/2026');
+    await expect(page.getByText(/Última importação confirmada:/)).toContainText('07:20:30');
+    await expect(page.getByRole('cell', { name: '27/10/2026', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Atualizar Resultados', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Revisar Importação' })).toBeVisible();
+    expect(saved).toBe(false);
+    if (n <= 10) {
+      const region = page.getByRole('region', { name: 'Concursos novos para conferência' });
+      await expect(region.locator('tbody tr')).toHaveCount(n);
+      await expect(region.getByRole('cell', { name: '28/10/2026', exact: true })).toHaveCount(n);
+    } else
+      await expect(page.getByRole('heading', { name: 'Concursos Antes da Inclusão' })).toHaveCount(
+        0
+      );
+    await page.getByRole('button', { name: 'Confirmar Importação', exact: true }).click();
+    expect(saved).toBe(true);
+  });

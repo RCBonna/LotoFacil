@@ -403,3 +403,18 @@
     padding: 10px 8px;
   }
 }
+
+.repetition-section {
+  margin-bottom: 24px;
+}
+.repetition-summary {
+  padding: 16px 20px;
+  font-size: 0.8125rem;
+}
+.repetition-summary p {
+  max-width: 75ch;
+}
+.repetition-summary p + p {
+  margin-top: 8px;
+  color: var(--color-muted);
+}

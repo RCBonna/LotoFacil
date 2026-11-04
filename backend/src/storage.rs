@@ -7,7 +7,8 @@ use sqlx::{
 use std::{collections::BTreeMap, path::Path, time::Duration};
 use tokio_util::sync::CancellationToken;
 
-const COLUMNS: &str = "contest,n01,n02,n03,n04,n05,n06,n07,n08,n09,n10,n11,n12,n13,n14,n15";
+const COLUMNS: &str =
+    "contest,n01,n02,n03,n04,n05,n06,n07,n08,n09,n10,n11,n12,n13,n14,n15,draw_date";
 
 #[derive(Clone)]
 pub struct Storage {
@@ -21,6 +22,8 @@ pub struct Summary {
     pub last_contest: Option<i64>,
     pub missing: i64,
     pub revision: i64,
+    pub last_import_at: Option<String>,
+    pub dates_missing: i64,
 }
 
 impl Storage {
@@ -37,13 +40,21 @@ impl Storage {
         let schema: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&pool)
             .await?;
-        if schema > 1 {
+        if schema > 2 {
             return Err(sqlx::Error::Protocol(
                 "Banco pertence a uma versão mais recente da aplicação.".into(),
             ));
         }
         let mut tx = pool.begin().await?;
         sqlx::raw_sql(include_str!("schema.sql"))
+            .execute(&mut *tx)
+            .await?;
+        if schema == 1 {
+            sqlx::query("ALTER TABLE results ADD COLUMN draw_date TEXT")
+                .execute(&mut *tx)
+                .await?;
+        }
+        sqlx::query("PRAGMA user_version=2")
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
@@ -66,7 +77,7 @@ impl Storage {
     }
 
     pub async fn summary(&self) -> Result<Summary, sqlx::Error> {
-        let row = sqlx::query("SELECT COUNT(*) total, MIN(contest) first_contest, MAX(contest) last_contest, (SELECT revision FROM metadata WHERE id=1) revision FROM results").fetch_one(&self.pool).await?;
+        let row = sqlx::query("SELECT COUNT(*) total, MIN(contest) first_contest, MAX(contest) last_contest, (SELECT revision FROM metadata WHERE id=1) revision, (SELECT MAX(created_at) FROM imports) last_import_at, COUNT(*) FILTER (WHERE draw_date IS NULL) dates_missing FROM results").fetch_one(&self.pool).await?;
         let total: i64 = row.try_get("total")?;
         let last_contest: Option<i64> = row.try_get("last_contest")?;
         Ok(Summary {
@@ -75,6 +86,8 @@ impl Storage {
             last_contest,
             missing: last_contest.unwrap_or(0) - total,
             revision: row.try_get("revision")?,
+            last_import_at: row.try_get("last_import_at")?,
+            dates_missing: row.try_get("dates_missing")?,
         })
     }
 
@@ -96,6 +109,23 @@ impl Storage {
         rows.into_iter().map(decode).collect()
     }
 
+    pub async fn page_number(
+        &self,
+        page: usize,
+        contest: Option<i64>,
+    ) -> Result<Vec<Draw>, sqlx::Error> {
+        let query = format!(
+            "SELECT {COLUMNS} FROM results WHERE (? IS NULL OR contest = ?) ORDER BY contest DESC LIMIT 30 OFFSET ?"
+        );
+        let rows = sqlx::query(&query)
+            .bind(contest)
+            .bind(contest)
+            .bind((page * 30) as i64)
+            .fetch_all(&self.pool)
+            .await?;
+        rows.into_iter().map(decode).collect()
+    }
+
     pub async fn preview(&self, parsed: &Parsed) -> Result<Report, sqlx::Error> {
         Ok(compare(parsed, &self.all().await?))
     }
@@ -111,23 +141,37 @@ impl Storage {
         let mut report = compare(parsed, &existing);
         let query = format!(
             "INSERT INTO results ({COLUMNS}) VALUES ({})",
-            vec!["?"; 16].join(",")
+            vec!["?"; 17].join(",")
         );
         for draw in &parsed.draws {
             if cancel.is_cancelled() {
                 return Err("Operação cancelada. Nenhuma alteração aplicada.".into());
             }
-            if existing.contains_key(&draw.contest) {
+            if let Some(old) = existing.get(&draw.contest) {
+                if old.numbers == draw.numbers
+                    && old.draw_date.is_none()
+                    && draw.draw_date.is_some()
+                {
+                    sqlx::query(
+                        "UPDATE results SET draw_date=? WHERE contest=? AND draw_date IS NULL",
+                    )
+                    .bind(&draw.draw_date)
+                    .bind(draw.contest)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db_error)?;
+                }
                 continue;
             }
             let mut statement = sqlx::query(&query).bind(draw.contest);
             for number in draw.numbers {
                 statement = statement.bind(i64::from(number));
             }
+            statement = statement.bind(&draw.draw_date);
             statement.execute(&mut *tx).await.map_err(db_error)?;
             report.added += 1;
         }
-        if report.added > 0 {
+        if report.added > 0 || report.dates_completed > 0 {
             sqlx::query("UPDATE metadata SET revision=revision+1 WHERE id=1")
                 .execute(&mut *tx)
                 .await
@@ -170,6 +214,7 @@ fn decode(row: sqlx::sqlite::SqliteRow) -> Result<Draw, sqlx::Error> {
     }
     Ok(Draw {
         contest: row.try_get(0)?,
+        draw_date: row.try_get("draw_date")?,
         numbers,
     })
 }

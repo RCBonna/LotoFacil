@@ -47,12 +47,15 @@ pub fn parse_xlsx(bytes: Vec<u8>) -> Result<Parsed, String> {
                 if selected.is_some() {
                     return Err("Mais de uma tabela de resultados encontrada. Use um arquivo com uma única tabela.".into());
                 }
-                selected = Some((range.clone(), offset, columns));
+                let date_column = keys
+                    .iter()
+                    .position(|k| ["datadosorteio", "datasorteio", "data"].contains(&k.as_str()));
+                selected = Some((range.clone(), offset, columns, date_column));
                 break;
             }
         }
     }
-    let (range, offset, columns) = selected
+    let (range, offset, columns, date_column) = selected
         .ok_or("Cabeçalhos necessários: Concurso e Bola1 a Bola15, sem colunas duplicadas.")?;
     let mut parsed = Parsed::default();
     let mut draws = BTreeMap::new();
@@ -69,10 +72,24 @@ pub fn parse_xlsx(bytes: Vec<u8>) -> Result<Parsed, String> {
             .iter()
             .map(|&c| row.get(c).and_then(integer))
             .collect();
+        let date = date_column
+            .map(|c| match row.get(c) {
+                Some(Data::DateTime(dt)) => {
+                    let (y, m, d, _, _, _, _) = dt.to_ymd_hms_milli();
+                    crate::domain::parse_date(&format!("{y:04}-{m:02}-{d:02}"))
+                }
+                Some(Data::String(s)) | Some(Data::DateTimeIso(s)) => crate::domain::parse_date(s),
+                _ => Err("Data do sorteio ausente ou inválida.".into()),
+            })
+            .transpose();
         let draw = match (contest, numbers) {
             (Some(contest), Some(numbers)) => Draw::new(contest, numbers),
             _ => Err("Concurso ou dezenas ausentes, não inteiros ou inválidos.".into()),
         };
+        let draw = draw.and_then(|mut d| {
+            d.draw_date = date?;
+            Ok(d)
+        });
         let row_number = range.start().map_or(0, |(r, _)| r as usize) + index + 1;
         match draw {
             Ok(draw) => {

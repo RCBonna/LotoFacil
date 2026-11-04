@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Draw {
     pub contest: i64,
+    #[serde(default)]
+    pub draw_date: Option<String>,
     pub numbers: [u8; 15],
 }
 
@@ -22,6 +24,7 @@ impl Draw {
         }
         Ok(Self {
             contest,
+            draw_date: None,
             numbers: numbers.try_into().expect("15 dezenas validadas"),
         })
     }
@@ -44,6 +47,10 @@ pub struct Parsed {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Report {
     pub new: usize,
+    #[serde(default)]
+    pub dates_completed: usize,
+    #[serde(default)]
+    pub preview_draws: Vec<Draw>,
     pub unchanged: usize,
     pub rejected: usize,
     pub conflicts: usize,
@@ -61,8 +68,24 @@ pub fn compare(parsed: &Parsed, existing: &BTreeMap<i64, Draw>) -> Report {
     };
     for draw in &parsed.draws {
         match existing.get(&draw.contest) {
-            None => report.new += 1,
-            Some(old) if old == draw => report.unchanged += 1,
+            None => {
+                report.new += 1;
+                if report.preview_draws.len() < 11 {
+                    report.preview_draws.push(draw.clone());
+                }
+            }
+            Some(old)
+                if old.numbers == draw.numbers
+                    && (old.draw_date.is_none()
+                        || draw.draw_date.is_none()
+                        || old.draw_date == draw.draw_date) =>
+            {
+                if old.draw_date.is_none() && draw.draw_date.is_some() {
+                    report.dates_completed += 1;
+                } else {
+                    report.unchanged += 1;
+                }
+            }
             Some(_) => {
                 report.conflicts += 1;
                 if report.issues.len() < 100 {
@@ -76,12 +99,52 @@ pub fn compare(parsed: &Parsed, existing: &BTreeMap<i64, Draw>) -> Report {
             }
         }
     }
+    if report.new > 10 {
+        report.preview_draws.clear();
+    }
     report.issues_truncated = report.rejected + report.conflicts > report.issues.len();
     report
 }
 
 pub fn missing_contests(latest: i64, existing: &BTreeMap<i64, Draw>) -> Vec<i64> {
     (1..=latest).filter(|n| !existing.contains_key(n)).collect()
+}
+
+/// Valid Gregorian civil date, stored as ISO YYYY-MM-DD without timezone conversion.
+pub fn parse_date(text: &str) -> Result<String, String> {
+    let s = text.trim();
+    let parts: Vec<_> = if s.contains('/') {
+        s.split('/').collect()
+    } else {
+        s.split('-').collect()
+    };
+    if parts.len() != 3 {
+        return Err("Data do sorteio inválida.".into());
+    }
+    let values: Option<Vec<u32>> = parts.iter().map(|p| p.parse().ok()).collect();
+    let v = values.ok_or("Data do sorteio inválida.")?;
+    let (y, m, d) = if s.contains('/') {
+        (v[2], v[1], v[0])
+    } else {
+        (v[0], v[1], v[2])
+    };
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    let max = match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if leap {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 0,
+    };
+    if !(1900..=2100).contains(&y) || d == 0 || d > max {
+        return Err("Data do sorteio inválida.".into());
+    }
+    Ok(format!("{y:04}-{m:02}-{d:02}"))
 }
 
 #[cfg(test)]

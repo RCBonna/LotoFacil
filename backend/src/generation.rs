@@ -1,0 +1,787 @@
+use crate::{
+    analytics::{self, DrawIndicators, Window, WindowQuery},
+    domain::Draw,
+    storage::Storage,
+};
+use axum::{
+    Json, Router,
+    extract::State,
+    http::StatusCode,
+    routing::{get, post},
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+const ALGORITHM: &str = "combinadic-affine-v2";
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Bound {
+    pub min: u16,
+    pub max: u16,
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct Rules {
+    pub quantity: usize,
+    pub max_historical_overlap: u8,
+    pub fixed: Vec<u8>,
+    pub excluded: Vec<u8>,
+    pub bounds: BTreeMap<String, Bound>,
+}
+#[derive(Clone, Serialize)]
+struct Preview {
+    id: String,
+    text: String,
+    seed: String,
+    algorithm: String,
+    revision: i64,
+    window: Window,
+    history_window: Window,
+    #[serde(skip)]
+    history_masks: Vec<u32>,
+    rules: Rules,
+    issues: Vec<String>,
+    labels: Vec<String>,
+    classes: [String; 25],
+    reference: Option<Draw>,
+}
+#[derive(Clone, Serialize)]
+struct Game {
+    numbers: [u8; 15],
+    indicators: DrawIndicators,
+    hot: u16,
+    neutral: u16,
+    cold: u16,
+    historical_overlap: u8,
+}
+#[derive(Clone, Serialize)]
+struct Run {
+    id: String,
+    state: String,
+    preview: Preview,
+    checked: usize,
+    space: usize,
+    games: Vec<Game>,
+    message: String,
+}
+#[derive(Default)]
+struct Slot {
+    preview: Option<Preview>,
+    run: Option<Run>,
+    stop: Arc<AtomicBool>,
+}
+#[derive(Clone)]
+struct Engine {
+    storage: Storage,
+    slot: Arc<Mutex<Slot>>,
+}
+#[derive(Deserialize)]
+struct Text {
+    text: String,
+    seed: Option<String>,
+}
+#[derive(Deserialize)]
+struct Confirm {
+    id: String,
+}
+type Failure = (StatusCode, Json<serde_json::Value>);
+fn fail(status: StatusCode, m: impl Into<String>) -> Failure {
+    (status, Json(serde_json::json!({"message":m.into()})))
+}
+pub fn router(storage: Storage) -> Router<crate::jobs::Jobs> {
+    Router::new()
+        .route("/generation/preview", post(preview))
+        .route("/generation", get(current).post(start))
+        .route("/generation/cancel", post(cancel))
+        .with_state::<crate::jobs::Jobs>(Engine {
+            storage,
+            slot: Arc::default(),
+        })
+}
+fn normalize(s: &str) -> String {
+    s.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'ã' | 'â' => 'a',
+            'é' | 'ê' => 'e',
+            'í' => 'i',
+            'ó' | 'ô' | 'õ' => 'o',
+            'ú' => 'u',
+            'ç' => 'c',
+            _ => c,
+        })
+        .collect()
+}
+fn metric(s: &str) -> Option<(&'static str, u16)> {
+    Some(match s {
+        "pares" => ("evens", 15),
+        "impares" => ("odds", 15),
+        "primos" => ("primes", 9),
+        "moldura" => ("frame", 15),
+        "miolo" => ("core", 9),
+        "fibonacci" => ("fibonacci", 7),
+        "soma" => ("sum", 375),
+        "sequencia" => ("longest_run", 15),
+        "consecutivos" => ("consecutive_pairs", 14),
+        "repetidas" => ("repeated", 15),
+        "quentes" => ("hot", 8),
+        "neutras" => ("neutral", 9),
+        "frias" => ("cold", 8),
+        "linha1" => ("row1", 5),
+        "linha2" => ("row2", 5),
+        "linha3" => ("row3", 5),
+        "linha4" => ("row4", 5),
+        "linha5" => ("row5", 5),
+        "coluna1" => ("column1", 5),
+        "coluna2" => ("column2", 5),
+        "coluna3" => ("column3", 5),
+        "coluna4" => ("column4", 5),
+        "coluna5" => ("column5", 5),
+        _ => return None,
+    })
+}
+fn put(r: &mut Rules, issues: &mut Vec<String>, label: &str, min: u32, max: u32) {
+    if let Some((key, limit)) = metric(label) {
+        if min > max || max > u32::from(limit) {
+            issues.push(format!(
+                "Limite inválido para {label}: {min} a {max} (máximo {limit})."
+            ));
+        } else if r
+            .bounds
+            .insert(
+                key.into(),
+                Bound {
+                    min: min as u16,
+                    max: max as u16,
+                },
+            )
+            .is_some()
+        {
+            issues.push(format!(
+                "Regra repetida para {label}. Use um único intervalo."
+            ));
+        }
+    }
+}
+fn parse(text: &str) -> (Rules, WindowQuery, Vec<String>) {
+    let normalized = normalize(text);
+    let words: Vec<_> = normalized
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let mut r = Rules {
+        quantity: 0,
+        max_historical_overlap: 14,
+        fixed: vec![],
+        excluded: vec![],
+        bounds: BTreeMap::new(),
+    };
+    let mut q = WindowQuery::default();
+    let mut issues = vec![];
+    if normalized
+        .as_bytes()
+        .windows(2)
+        .any(|p| p[0] == b'-' && p[1].is_ascii_digit())
+    {
+        issues.push("Números negativos não são aceitos.".into());
+    }
+    let mut i = 0;
+    let mut window_set = false;
+    let mut overlap_set = false;
+    let mut lists = BTreeSet::new();
+    while i < words.len() {
+        let w = words[i];
+        let at = |j: usize| words.get(j).copied().unwrap_or("");
+        let num = |j: usize| at(j).parse::<u32>().ok();
+        if w == "no"
+            && at(i + 1) == "maximo"
+            && num(i + 2).is_some()
+            && [
+                "dezenas",
+                "em",
+                "comum",
+                "com",
+                "qualquer",
+                "concurso",
+                "do",
+                "historico",
+            ]
+            .iter()
+            .enumerate()
+            .all(|(j, t)| at(i + 3 + j) == *t)
+        {
+            let n = num(i + 2).unwrap();
+            if overlap_set {
+                issues.push("Limite de coincidência histórica repetido.".into());
+            }
+            overlap_set = true;
+            if !(10..=14).contains(&n) {
+                issues.push("Use de 10 a 14 dezenas como limite de coincidência histórica.".into());
+            } else {
+                r.max_historical_overlap = n as u8;
+            }
+            i += 11;
+            continue;
+        }
+        if w == "sem"
+            && ["repetir", "jogos", "anteriores"]
+                .iter()
+                .enumerate()
+                .all(|(j, t)| at(i + 1 + j) == *t)
+        {
+            // Already enforced by the default ceiling of 14; does not relax a stricter rule.
+            i += 4;
+            continue;
+        }
+        if let Some(n) = num(i) {
+            if at(i + 1) == "jogos" {
+                if r.quantity != 0 {
+                    issues.push("Quantidade de jogos repetida.".into())
+                }
+                r.quantity = n as usize;
+                i += 2;
+                continue;
+            }
+            if metric(at(i + 1)).is_some() {
+                put(&mut r, &mut issues, at(i + 1), n, n);
+                i += 2;
+                continue;
+            }
+        }
+        if w == "ultimos" && num(i + 1).is_some() && at(i + 2) == "concursos" {
+            if window_set {
+                issues.push("Escolha apenas uma janela.".into())
+            }
+            window_set = true;
+            q.window = Some("last".into());
+            q.count = Some(num(i + 1).unwrap() as usize);
+            i += 3;
+            continue;
+        }
+        if w == "historico" && at(i + 1) == "completo" {
+            if window_set {
+                issues.push("Escolha apenas uma janela.".into())
+            }
+            window_set = true;
+            q.window = Some("all".into());
+            i += 2;
+            continue;
+        }
+        if w == "concursos" && num(i + 1).is_some() && at(i + 2) == "a" && num(i + 3).is_some() {
+            if window_set {
+                issues.push("Escolha apenas uma janela.".into())
+            }
+            window_set = true;
+            q.window = Some("range".into());
+            q.from = Some(num(i + 1).unwrap() as i64);
+            q.to = Some(num(i + 3).unwrap() as i64);
+            i += 4;
+            continue;
+        }
+        if [
+            "fixas",
+            "manter",
+            "mantendo",
+            "excluir",
+            "excluindo",
+            "excluidas",
+        ]
+        .contains(&w)
+        {
+            let fixed = ["fixas", "manter", "mantendo"].contains(&w);
+            if !lists.insert(fixed) {
+                issues.push("Lista de fixas/excluídas repetida.".into())
+            }
+            i += 1;
+            let mut ns = vec![];
+            while i < words.len() {
+                if let Some(n) = num(i) {
+                    if at(i + 1) == "jogos" || metric(at(i + 1)).is_some() {
+                        break;
+                    }
+                    if !(1..=25).contains(&n) {
+                        issues.push("Fixas/excluídas devem estar entre 1 e 25.".into())
+                    } else {
+                        ns.push(n as u8)
+                    }
+                    i += 1;
+                } else if at(i) == "e" && num(i + 1).is_some() {
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            if ns.is_empty() {
+                issues.push("Informe dezenas após fixas/excluídas.".into())
+            }
+            let mut unique = ns.clone();
+            unique.sort_unstable();
+            unique.dedup();
+            if unique.len() != ns.len() {
+                issues.push("Dezenas repetidas em fixas/excluídas.".into())
+            }
+            if fixed {
+                r.fixed = unique
+            } else {
+                r.excluded = unique
+            }
+            continue;
+        }
+        // "entre 4 e 6 primos" or "primos entre 4 e 6".
+        if w == "entre"
+            && num(i + 1).is_some()
+            && at(i + 2) == "e"
+            && num(i + 3).is_some()
+            && metric(at(i + 4)).is_some()
+        {
+            put(
+                &mut r,
+                &mut issues,
+                at(i + 4),
+                num(i + 1).unwrap(),
+                num(i + 3).unwrap(),
+            );
+            i += 5;
+            continue;
+        }
+        if metric(w).is_some() {
+            if at(i + 1) == "entre"
+                && num(i + 2).is_some()
+                && at(i + 3) == "e"
+                && num(i + 4).is_some()
+            {
+                put(
+                    &mut r,
+                    &mut issues,
+                    w,
+                    num(i + 2).unwrap(),
+                    num(i + 4).unwrap(),
+                );
+                i += 5;
+                continue;
+            }
+            if let Some(n) = num(i + 1) {
+                put(&mut r, &mut issues, w, n, n);
+                i += 2;
+                continue;
+            }
+        }
+        if ![
+            "gere", "gerar", "jogos", "usando", "os", "com", "e", "de", "nos", "dos", "do", "da",
+            "das", "na", "no", "por", "favor",
+        ]
+        .contains(&w)
+        {
+            issues.push(format!("Trecho não reconhecido: {w}"));
+        }
+        i += 1;
+    }
+    if !(1..=10_000).contains(&r.quantity) {
+        issues.push("Informe de 1 a 10.000 jogos (ex.: Gere 10 jogos).".into())
+    }
+    if r.fixed.len() > 15
+        || 25 - r.excluded.len() < 15
+        || r.fixed.iter().any(|n| r.excluded.contains(n))
+    {
+        issues.push("Fixas e excluídas são incompatíveis com um jogo de 15 dezenas.".into())
+    }
+    for (a, b) in [("evens", "odds"), ("frame", "core")] {
+        if let (Some(a), Some(b)) = (r.bounds.get(a), r.bounds.get(b))
+            && (a.min + b.min > 15 || a.max + b.max < 15)
+        {
+            issues.push("Filtros complementares não permitem totalizar 15 dezenas.".into());
+        }
+    }
+    let categories = ["hot", "neutral", "cold"];
+    let min: u16 = categories
+        .iter()
+        .filter_map(|k| r.bounds.get(*k))
+        .map(|b| b.min)
+        .sum();
+    let max: u16 = categories
+        .iter()
+        .map(|k| {
+            r.bounds
+                .get(*k)
+                .map_or(if *k == "neutral" { 9 } else { 8 }, |b| b.max)
+        })
+        .sum();
+    if min > 15 || max < 15 {
+        issues.push("Quentes, neutras e frias não permitem totalizar 15 dezenas.".into())
+    }
+    (r, q, issues)
+}
+async fn preview(
+    State(e): State<Engine>,
+    Json(input): Json<Text>,
+) -> Result<Json<Preview>, Failure> {
+    if input.text.len() > 4000 || input.seed.as_ref().is_some_and(|s| s.len() > 100) {
+        return Err(fail(
+            StatusCode::BAD_REQUEST,
+            "Texto ou semente muito longos.",
+        ));
+    }
+    let (rules, query, mut issues) = parse(&input.text);
+    let (revision, all) = e.storage.snapshot().await.map_err(|_| {
+        fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Falha ao consultar histórico.",
+        )
+    })?;
+    let analysis =
+        analytics::analyze(&all, &query, revision).map_err(|m| fail(StatusCode::BAD_REQUEST, m))?;
+    if analysis.window.samples == 0 {
+        issues.push(
+            "A janela não possui concursos. Importe o histórico ou escolha outra janela.".into(),
+        )
+    }
+    let classes = std::array::from_fn(|i| {
+        analysis.frequencies[i]
+            .category
+            .unwrap_or("unavailable")
+            .to_string()
+    });
+    let mut labels = vec![
+        format!("{} jogos únicos de 15 dezenas", rules.quantity),
+        format!("Fixas: {:?}; excluídas: {:?}", rules.fixed, rules.excluded),
+    ];
+    for (key, b) in &rules.bounds {
+        labels.push(format!("{key}: {} a {}", b.min, b.max));
+    }
+    let reference = analysis
+        .window
+        .last_contest
+        .and_then(|n| all.get(&n))
+        .cloned();
+    let p = Preview {
+        id: uuid::Uuid::new_v4().to_string(),
+        text: input.text,
+        seed: input
+            .seed
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+        algorithm: ALGORITHM.into(),
+        revision,
+        window: analysis.window,
+        history_window: analysis.historical_window,
+        history_masks: all
+            .values()
+            .map(|d| d.numbers.iter().fold(0u32, |mask, n| mask | 1 << (n - 1)))
+            .collect(),
+        rules,
+        issues,
+        labels,
+        classes,
+        reference,
+    };
+    // Verify each individual bound against available numbers and fixed selections.
+    let available: Vec<u8> = (1..=25).filter(|n| !p.rules.excluded.contains(n)).collect();
+    let mut p = p;
+    for (key, b) in &p.rules.bounds {
+        if let Some(set) = set_for(key, &p.classes, p.reference.as_ref()) {
+            let fixed_yes = p.rules.fixed.iter().filter(|n| set.contains(n)).count();
+            let optional_yes = available
+                .iter()
+                .filter(|n| !p.rules.fixed.contains(n) && set.contains(n))
+                .count();
+            let optional_no = available
+                .iter()
+                .filter(|n| !p.rules.fixed.contains(n) && !set.contains(n))
+                .count();
+            let slots = 15usize.saturating_sub(p.rules.fixed.len());
+            let low = fixed_yes + slots.saturating_sub(optional_no);
+            let high = fixed_yes + slots.min(optional_yes);
+            if usize::from(b.max) < low || usize::from(b.min) > high {
+                p.issues.push(format!(
+                    "Filtro {key} incompatível com as dezenas disponíveis ({low} a {high})."
+                ));
+            }
+        }
+    }
+    let mut s = e.slot.lock().unwrap();
+    if s.run.as_ref().is_some_and(|r| r.state == "running") {
+        return Err(fail(
+            StatusCode::CONFLICT,
+            "Aguarde ou cancele a geração em andamento.",
+        ));
+    }
+    s.preview = Some(p.clone());
+    Ok(Json(p))
+}
+fn set_for(key: &str, classes: &[String; 25], reference: Option<&Draw>) -> Option<Vec<u8>> {
+    let values = (1..=25)
+        .filter(|n| match key {
+            "evens" => n % 2 == 0,
+            "odds" => n % 2 == 1,
+            "primes" => [2, 3, 5, 7, 11, 13, 17, 19, 23].contains(n),
+            "frame" => *n <= 5 || *n >= 21 || n % 5 == 0 || n % 5 == 1,
+            "core" => *n > 5 && *n < 21 && n % 5 != 0 && n % 5 != 1,
+            "fibonacci" => [1, 2, 3, 5, 8, 13, 21].contains(n),
+            "hot" | "neutral" | "cold" => classes[(*n - 1) as usize] == key,
+            "repeated" => reference.is_some_and(|d| d.numbers.contains(n)),
+            _ => false,
+        })
+        .collect::<Vec<_>>();
+    let supported = [
+        "evens",
+        "odds",
+        "primes",
+        "frame",
+        "core",
+        "fibonacci",
+        "hot",
+        "neutral",
+        "cold",
+        "repeated",
+    ]
+    .contains(&key);
+    supported.then_some(values)
+}
+fn evaluate(numbers: [u8; 15], p: &Preview) -> Game {
+    let draw = Draw {
+        draw_date: None,
+        contest: p.reference.as_ref().map_or(1, |d| d.contest + 1),
+        numbers,
+    };
+    let indicators = analytics::indicators(&draw, p.reference.as_ref());
+    let count = |key: &str| {
+        numbers
+            .iter()
+            .filter(|n| p.classes[(**n - 1) as usize] == key)
+            .count() as u16
+    };
+    Game {
+        numbers,
+        indicators,
+        hot: count("hot"),
+        neutral: count("neutral"),
+        cold: count("cold"),
+        historical_overlap: 0,
+    }
+}
+fn value(g: &Game, k: &str) -> u16 {
+    let x = &g.indicators;
+    match k {
+        "evens" => x.evens,
+        "odds" => x.odds,
+        "primes" => x.primes,
+        "frame" => x.frame,
+        "core" => x.core,
+        "fibonacci" => x.fibonacci,
+        "sum" => x.sum,
+        "longest_run" => x.longest_run,
+        "consecutive_pairs" => x.consecutive_pairs,
+        "repeated" => x.repeated.unwrap_or(0),
+        "hot" => g.hot,
+        "neutral" => g.neutral,
+        "cold" => g.cold,
+        _ => {
+            if let Some(n) = k.strip_prefix("row").and_then(|n| n.parse::<usize>().ok()) {
+                x.rows[n - 1]
+            } else if let Some(n) = k
+                .strip_prefix("column")
+                .and_then(|n| n.parse::<usize>().ok())
+            {
+                x.columns[n - 1]
+            } else {
+                0
+            }
+        }
+    }
+}
+fn choose(n: usize, k: usize) -> usize {
+    if k > n {
+        return 0;
+    }
+    (0..k.min(n - k)).fold(1, |v, i| v * (n - i) / (i + 1))
+}
+fn unrank(pool: &[u8], mut rank: usize, mut k: usize) -> Vec<u8> {
+    let mut out = vec![];
+    for (i, &n) in pool.iter().enumerate() {
+        if k == 0 {
+            break;
+        }
+        let c = choose(pool.len() - i - 1, k - 1);
+        if rank < c {
+            out.push(n);
+            k -= 1
+        } else {
+            rank -= c
+        }
+    }
+    out
+}
+fn gcd(mut a: usize, mut b: usize) -> usize {
+    while b != 0 {
+        (a, b) = (b, a % b)
+    }
+    a
+}
+fn seed(s: &str) -> u64 {
+    s.bytes().fold(14695981039346656037u64, |h, b| {
+        (h ^ b as u64).wrapping_mul(1099511628211)
+    })
+}
+async fn current(State(e): State<Engine>) -> Json<Option<Run>> {
+    Json(e.slot.lock().unwrap().run.clone())
+}
+async fn cancel(State(e): State<Engine>) -> Json<serde_json::Value> {
+    e.slot.lock().unwrap().stop.store(true, Ordering::Relaxed);
+    Json(serde_json::json!({"ok":true}))
+}
+async fn start(
+    State(e): State<Engine>,
+    Json(c): Json<Confirm>,
+) -> Result<Json<serde_json::Value>, Failure> {
+    let revision = e
+        .storage
+        .summary()
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "Falha ao ler revisão."))?
+        .revision;
+    let mut s = e.slot.lock().unwrap();
+    if s.run.as_ref().is_some_and(|r| r.state == "running") {
+        return Err(fail(
+            StatusCode::CONFLICT,
+            "Já existe uma geração em andamento.",
+        ));
+    }
+    let p = s.preview.clone().filter(|p| p.id == c.id).ok_or_else(|| {
+        fail(
+            StatusCode::CONFLICT,
+            "Revise o texto novamente; a revisão expirou.",
+        )
+    })?;
+    if !p.issues.is_empty() || p.revision != revision {
+        return Err(fail(
+            StatusCode::CONFLICT,
+            "Corrija as regras ou revise novamente após atualizar o histórico.",
+        ));
+    }
+    let pool: Vec<u8> = (1..=25)
+        .filter(|n| !p.rules.excluded.contains(n) && !p.rules.fixed.contains(n))
+        .collect();
+    let slots = 15 - p.rules.fixed.len();
+    let space = choose(pool.len(), slots);
+    let id = uuid::Uuid::new_v4().to_string();
+    s.stop = Arc::default();
+    let stop = s.stop.clone();
+    s.run = Some(Run {
+        id: id.clone(),
+        state: "running".into(),
+        preview: p.clone(),
+        checked: 0,
+        space,
+        games: vec![],
+        message: "Gerando jogos…".into(),
+    });
+    drop(s);
+    tokio::task::spawn_blocking(move || {
+        let started = Instant::now();
+        let hash = seed(&p.seed);
+        let mut rank = hash as usize % space;
+        let mut step = ((hash >> 32) as usize % space).max(1);
+        while gcd(step, space) != 1 {
+            step += 1
+        }
+        let mut checked = 0;
+        let mut games = Vec::with_capacity(p.rules.quantity);
+        let mut reason = "Universo disponível esgotado; as regras não permitem mais jogos.";
+        while checked < space {
+            if stop.load(Ordering::Relaxed) {
+                reason = "Geração cancelada; jogos já encontrados preservados.";
+                break;
+            }
+            if started.elapsed() >= Duration::from_secs(30) {
+                reason = "Limite de 30 segundos atingido; jogos parciais preservados.";
+                break;
+            }
+            let mut ns = p.rules.fixed.clone();
+            ns.extend(unrank(&pool, rank, slots));
+            ns.sort_unstable();
+            let mut g = evaluate(ns.try_into().unwrap(), &p);
+            checked += 1;
+            rank = (rank + step) % space;
+            if p.rules.bounds.iter().all(|(k, b)| {
+                let v = value(&g, k);
+                v >= b.min && v <= b.max
+            }) {
+                let mask = g.numbers.iter().fold(0u32, |m, n| m | 1 << (n - 1));
+                let mut maximum = 0u8;
+                for historical in &p.history_masks {
+                    maximum = maximum.max((mask & historical).count_ones() as u8);
+                    if maximum > p.rules.max_historical_overlap {
+                        break;
+                    }
+                }
+                if maximum > p.rules.max_historical_overlap {
+                    if checked % 2048 == 0
+                        && let Some(r) = e.slot.lock().unwrap().run.as_mut()
+                    {
+                        r.checked = checked;
+                    }
+                    continue;
+                }
+                g.historical_overlap = maximum;
+                games.push(g);
+                if games.len() == p.rules.quantity {
+                    reason = "Quantidade solicitada gerada.";
+                    break;
+                }
+            }
+            if checked % 2048 == 0 {
+                let mut s = e.slot.lock().unwrap();
+                if let Some(r) = s.run.as_mut() {
+                    r.checked = checked;
+                }
+            }
+        }
+        let mut s = e.slot.lock().unwrap();
+        if let Some(r) = s.run.as_mut() {
+            r.checked = checked;
+            r.state = if stop.load(Ordering::Relaxed) {
+                "cancelled"
+            } else if games.len() == p.rules.quantity {
+                "completed"
+            } else {
+                "partial"
+            }
+            .into();
+            r.games = games;
+            r.message = reason.into();
+        }
+    });
+    Ok(Json(serde_json::json!({"id":id})))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn parse_example() {
+        let (r, _, e) = parse(
+            "Gere 10 jogos usando os últimos 30 concursos, com 7 quentes, 5 neutras e 3 frias",
+        );
+        assert!(e.is_empty(), "{e:?}");
+        assert_eq!(r.quantity, 10);
+        assert_eq!(r.bounds["hot"].min, 7);
+    }
+    #[test]
+    fn conflicts() {
+        assert!(
+            !parse("Gere 10 jogos com 15 pares e 15 ímpares")
+                .2
+                .is_empty()
+        );
+        assert!(!parse("Gere 10 jogos com magia").2.is_empty());
+    }
+    #[test]
+    fn unique_ranks() {
+        let pool: Vec<_> = (1..=8).collect();
+        let all: BTreeSet<_> = (0..choose(8, 3)).map(|r| unrank(&pool, r, 3)).collect();
+        assert_eq!(all.len(), 56);
+    }
+}

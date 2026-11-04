@@ -71,3 +71,53 @@ O novo executável de testes unitários Rust foi compilado, mas o Windows bloque
 ## Auditoria do Usuário
 
 Validação técnica não substitui a auditoria do usuário. Registrar versão exibida, observações, eventuais erros e decisão de avançar para os indicadores da etapa 4.
+
+## Validação da Etapa 5
+
+Com o serviço local ativo: `python tests/reference_combinations.py` usa somente biblioteca padrão e a API; não grava no SQLite. Confere os 14 tamanhos em três concursos reais, todas as páginas, contagens e desempates via itertools/Counter independente, cache, zero, vazio, validação e cancelamento; depois mede ranking k8 completo. Não execute simultaneamente com outra consulta de combinações, pois compartilham o único slot.
+
+`npm run test:e2e`: 22 testes aprovados em 27/10/2026; três novos testes usam o backend real para consulta específica e Axe em 390/768/1440 px. A suíte Rust atual tem 24 testes definidos; compilou, porém a execução do harness não concluiu e foi interrompida, sem aprovação. Clippy passou com `--release --all-targets -- -D warnings`.
+
+## Paginação — 27/10/2026
+
+`tests/pagination.spec.ts` verifica Início/Fim nas duas listas, retorno à página anterior após salto, total de páginas, estados desabilitados e ausência de overflow em 390/1440 px, usando o serviço real. Conferência manual: Resultados → Fim deve mostrar o concurso 1 no final; Início deve voltar aos mais recentes. Em Combinações, calcule ranking de pares e navegue entre extremidades.
+
+Resultado: 24 testes Playwright aprovados na entrega 2026.10.27 07:28, incluindo os dois novos cenários de atalhos. API conferida com página final e parâmetros inválidos; TypeScript, builds, Clippy e Prettier aprovados.
+
+## Geração — Etapa 6
+
+Com o serviço ativo e sem outra geração: `python tests/reference_generation.py` confere três textos com filtros, contagens calculadas independentemente, fixas/excluídas, repetição da mesma semente, classes recentes recalculadas a partir dos resultados, conflitos, trechos desconhecidos, limites de quantidade, 10.000 jogos únicos, universo com apenas um jogo e cancelamento. Não grava no SQLite; substitui somente a geração/cache em memória.
+
+`tests/generation.spec.ts` usa o serviço real para interpretar, confirmar e gerar; verifica CSV com parâmetros e 10 linhas, indicadores, bloqueio de texto desconhecido e invalidação da revisão ao editar. Inclui Axe e overflow em 390/768/1440 px. A primeira execução detectou região de tabela sem acesso pelo teclado; corrigida com foco e nome acessível. Os 24 cenários anteriores passaram. Testes Rust novos compilados, sem aprovação de execução do harness nesta etapa.
+
+Resultado final da etapa 6: 24 cenários anteriores aprovados e três cenários novos aprovados após a correção, incluindo Axe nas três resoluções e conferência do conteúdo CSV. Builds, TypeScript, Clippy e Prettier aprovados. Serviço final 2026.10.27 07:56, base oficial preservada.
+
+## Coincidência Histórica
+
+`python tests/reference_historical_overlap.py` consulta todo o histórico local pela API e calcula interseções de conjuntos independentemente. Verifica bloqueio padrão de um sorteio antigo fora da janela selecionada, geração de 40 jogos com pares/ímpares/primos/teto 13, máximo exato por jogo, tetos 10..14 com candidato fixo e rejeição de limites inválidos/duplicados. Não altera o SQLite. Execute sem outra geração concorrente.
+
+Os cenários de `generation.spec.ts` passam a usar o Exemplo 4, conferir o teto na revisão, a coluna de coincidência e os metadados de comparação no CSV, mantendo testes Axe em 390/768/1440 px.
+
+Resultado: referência independente aprovada contra 3.814 concursos e suíte completa com 27 testes de interface aprovada. TypeScript, builds e Clippy aprovados. Versão final 2026.10.27 14:51.
+
+## Seleção de Modelos e Repetição
+
+`generation.spec.ts` verifica seleção por nome descritivo, troca do modelo ativo, preservação da seleção ao alterar a semente e remoção ao editar texto, além dos cenários anteriores.
+
+`repetition.spec.ts` confere a nova tabela real contra os histogramas da API para k=5..15, referência uniforme de 9 igual a 32,15%, Axe e screenshot. Testes de análise existentes também cobrem regiões novas em 390/768/1440 px. Fórmula conferida por combinação matemática; amostra real atual 3.813 pares válidos, 1.237 com repetição 9.
+
+Resultado: 28 testes de interface aprovados na versão 2026.10.27 15:02. `python tests/reference_repetition.py` também aprovado: recalcula interseções pelo histórico real sem usar o cálculo da API, confere histograma/média e normalização da distribuição teórica. Builds/TypeScript/Prettier aprovados; não houve mudança de domínio Rust além do carimbo da versão.
+
+## Datas de Resultados
+
+Com serviço pessoal parado e porta 4780 livre: `python tests/reference_dates.py` inicia o release com diretório temporário fora do OneDrive e encerra ao final. Gera XLSX com openpyxl; valida migração v1→v2, datas ISO/ptBR/Excel, ano bissexto, rejeição de data inválida, conservação de números, preenchimento de datas, timestamp só após confirmação, conflitos, cancelamento, idempotência e prévias com 10/11 novos. Aprovado nesta entrega.
+
+`results-dates.spec.ts` usa API simulada para conferir data civil na tabela, horário UTC convertido para São Paulo com segundos, prévia de 10 antes de confirmar e ausência de detalhes com 11. O banco real não recebe as planilhas simuladas.
+
+Resultado final da entrega de datas: 30 testes Playwright aprovados, integração isolada de datas/migração aprovada e sete janelas da referência independente de indicadores aprovadas. Base real conferida contra backup: concursos/dezenas idênticos, 3.815 datas preenchidas, integrity_check ok. Axe real sem violações nas regras testadas em 390/1440 px. Versão 2026.10.28 07:34.
+
+## Seleção no Volante
+
+`board-selection.spec.ts` usa os resultados reais para conferir estado inicial sem marcação, clique na data da linha, correspondência exata das 15 dezenas, troca de concurso pelo teclado, aria-pressed, limpeza e remoção ao paginar. Axe e overflow em 390/768/1440 px, com screenshots. Não grava no SQLite.
+
+Resultado final: 33 cenários de interface aprovados nesta entrega (25 na regressão e oito reexecutados após reiniciar o backend). Seletores de status antigos passaram a apontar explicitamente ao painel de conexão, preservando a legenda viva do volante. Axe e seleção real aprovados em 390/768/1440 px. Versão 2026.10.28 07:54.

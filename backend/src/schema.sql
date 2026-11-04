@@ -1,4 +1,5 @@
 CREATE TABLE IF NOT EXISTS results (
+    draw_date TEXT,
     contest INTEGER PRIMARY KEY CHECK(contest BETWEEN 1 AND 1000000),
     n01 INTEGER NOT NULL, n02 INTEGER NOT NULL, n03 INTEGER NOT NULL,
     n04 INTEGER NOT NULL, n05 INTEGER NOT NULL, n06 INTEGER NOT NULL,
@@ -17,4 +18,3 @@ CREATE TABLE IF NOT EXISTS imports (
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
     report TEXT NOT NULL
 );
-PRAGMA user_version = 1;

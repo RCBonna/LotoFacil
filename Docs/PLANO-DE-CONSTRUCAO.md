@@ -14,8 +14,8 @@ Cada etapa funcional termina em validação conjunta antes da seguinte. Os teste
 | 2 | Base Rust + React e tela de primeira utilização | Iniciar, verificar conexão, navegar nas informações e encerrar | Usuário autorizou avanço em 26/10/2026; acrescidos cabeçalho/rodapé fixos e versão |
 | 3 | Carga inicial e atualização incremental em SQLite | Importar, repetir, preencher lacuna e provocar falha de rede | Usuário autorizou avanço; dados preservados |
 | 4 | Indicadores e comparação de janelas | Conferir manualmente exemplos conhecidos | Implementada, com conferência independente; aguarda auditoria do usuário |
-| 5 | Combinações de 2 a 15 dezenas | Comparar contagens, desempenho e cancelamento | Planejada |
-| 6 | Interpretação de texto e geração | Conferir regras, jogos únicos e incompatibilidades | Planejada |
+| 5 | Combinações de 2 a 15 dezenas | Comparar contagens, desempenho e cancelamento | Implementada em 27/10/2026; aguarda validação conjunta |
+| 6 | Interpretação de texto e geração | Conferir regras, jogos únicos e incompatibilidades | Implementada em 27/10/2026; aguarda validação conjunta |
 | 7 | Testes retrospectivos e referência aleatória | Verificar cronologia e reprodutibilidade | Planejada |
 | 8 | Revisão e distribuição local | Instalação limpa, backup, restauração e revisão visual | Planejada |
 
@@ -32,7 +32,7 @@ Cada etapa funcional termina em validação conjunta antes da seguinte. Os teste
 Fontes oficiais: [portal da Lotofácil](https://loterias.caixa.gov.br/Paginas/Lotofacil.aspx) e [configuração do servidor](https://loterias.caixa.gov.br/Style%20Library/json/params.txt). Em 26/10/2026 a configuração apontou para `https://servicebus3.caixa.gov.br/portaldeloterias`; o download `/api/resultados/download?modalidade=Lotof%C3%A1cil` retornou HTTP 200 com XLSX. Os endpoints são integração observada do portal, sem garantia contratual de estabilidade.
 
 - Carga inicial por XLSX oficial; importação manual como alternativa. Preservar a planilha original e mapear por `Concurso` e `Bola1` a `Bola15`, sem depender da dimensão declarada.
-- Tabela de resultados com concurso como chave primária e somente 15 dezenas inteiras, ordenadas, distintas e entre 1 e 25. Metadados operacionais em tabela separada, sem campos de premiação.
+- Tabela de resultados com concurso como chave primária com data do sorteio e 15 dezenas inteiras, ordenadas, distintas e entre 1 e 25. Metadados operacionais em tabela separada, sem campos de premiação.
 - Validar antes da gravação; rejeitar linhas inválidas com motivo. Aplicar inserções válidas em transação e apresentar resumo antes/depois.
 - Atualização manual busca último concurso e somente os novos/lacunas. Não duplicar nem sobrescrever divergências silenciosamente. Divergências identificadas por importação/reconciliação serão apresentadas para revisão.
 - Controlar concorrência, tempo de rede e tentativas; manter o histórico em falhas. Não fazer milhares de consultas silenciosas em uma carga inicial.
@@ -41,7 +41,7 @@ Fontes oficiais: [portal da Lotofácil](https://loterias.caixa.gov.br/Paginas/Lo
 
 ### Etapa 4 — Indicadores
 
-Janelas: histórico completo, últimos 30, quantidade personalizada e intervalo por concurso. Mostrar intervalo efetivo, quantidade de observações e versão dos dados; não depender de datas descartadas.
+Janelas: histórico completo, últimos 30, quantidade personalizada e intervalo por concurso. Mostrar intervalo efetivo, quantidade de observações e versão dos dados; manter os filtros por número de concurso.
 
 - Frequência absoluta, percentual por concurso e atraso em concursos; desempates por dezena crescente.
 - Pares/ímpares e primos `{2,3,5,7,11,13,17,19,23}`.

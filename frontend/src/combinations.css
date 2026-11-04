@@ -1,0 +1,75 @@
+.combo-numbers {
+  flex: 1 1 240px;
+}
+.combo-numbers input {
+  width: 100%;
+  text-align: left;
+}
+.combo-table {
+  overflow-x: auto;
+}
+.combo-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.combo-table th,
+.combo-table td {
+  padding: 12px 20px;
+  text-align: right;
+  border-bottom: 1px solid var(--color-border);
+  white-space: nowrap;
+}
+.combo-table th:first-child,
+.combo-table td:first-child {
+  text-align: left;
+}
+.combo-pagination {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  font-size: 0.8125rem;
+}
+.combo-definitions {
+  margin-top: 24px;
+  font-size: 0.8125rem;
+}
+.combo-definitions p {
+  max-width: 75ch;
+  margin-top: 12px;
+  color: var(--color-muted);
+}
+.combo-empty {
+  padding: 20px;
+}
+progress {
+  width: min(100%, 400px);
+  accent-color: var(--color-accent);
+  margin-top: 12px;
+}
+
+/* Navigation can wrap on compact viewports without horizontal page overflow. */
+.combo-pagination {
+  flex-wrap: wrap;
+}
+@media (max-width: 640px) {
+  .combo-pagination {
+    gap: 8px;
+    justify-content: center;
+  }
+  .combo-pagination > span {
+    order: 3;
+    width: 100%;
+    text-align: center;
+  }
+  .pagination {
+    gap: 8px;
+    justify-content: center;
+  }
+  .pagination .button {
+    padding-inline: 8px;
+  }
+}

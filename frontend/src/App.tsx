@@ -22,12 +22,10 @@ import { checkConnection, REVIEW_VERSION } from './api';
 import type { Connection } from './api';
 import { Results } from './Results';
 import { Analytics } from './Analytics';
+import { Combinations } from './Combinations';
+import { Generation } from './Generation';
 
-const futureSections = [
-  { label: 'Combinações', stage: 5, icon: Layers },
-  { label: 'Gerar Jogos', stage: 6, icon: Sparkles },
-  { label: 'Simulações', stage: 7, icon: FlaskConical },
-];
+const futureSections = [{ label: 'Simulações', stage: 7, icon: FlaskConical }];
 const validationItems = [
   'Cabeçalho e rodapé permanecem visíveis enquanto o conteúdo central rola.',
   'A versão no rodapé identifica esta entrega para auditoria.',
@@ -70,9 +68,19 @@ function useConnection() {
 
 export function App() {
   const { connection, verify } = useConnection();
-  const [page, setPage] = useState<'results' | 'analytics' | 'validation'>('results');
+  const [page, setPage] = useState<
+    'results' | 'analytics' | 'combinations' | 'generation' | 'validation'
+  >('results');
   const pageTitle =
-    page === 'results' ? 'Resultados' : page === 'analytics' ? 'Análises' : 'Validar Esta Etapa';
+    page === 'results'
+      ? 'Resultados'
+      : page === 'analytics'
+        ? 'Análises'
+        : page === 'combinations'
+          ? 'Combinações'
+          : page === 'generation'
+            ? 'Gerar Jogos'
+            : 'Validar Esta Etapa';
   const [checked, setChecked] = useState<number[]>([]);
   const help = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -129,6 +137,22 @@ export function App() {
             <ChartNoAxesCombined size={18} />
             <span>Análises</span>
             <ChevronRight className="nav-chevron" size={15} />
+          </button>
+          <button
+            className={`nav-item ${page === 'combinations' ? 'is-current' : ''}`}
+            aria-current={page === 'combinations' ? 'page' : undefined}
+            onClick={() => setPage('combinations')}
+          >
+            <Layers size={18} />
+            <span>Combinações</span>
+          </button>
+          <button
+            className={`nav-item ${page === 'generation' ? 'is-current' : ''}`}
+            aria-current={page === 'generation' ? 'page' : undefined}
+            onClick={() => setPage('generation')}
+          >
+            <Sparkles size={18} />
+            <span>Gerar Jogos</span>
           </button>
           {futureSections.map(({ label, stage, icon: Icon }) => (
             <div className="nav-item future-item" key={label}>
@@ -191,10 +215,14 @@ export function App() {
                   ? 'Histórico oficial, validado e guardado neste computador.'
                   : page === 'analytics'
                     ? 'Explore padrões e compare janelas do histórico.'
-                    : 'Confira os dados e o funcionamento desta entrega.'}
+                    : page === 'combinations'
+                      ? 'Investigue grupos de dezenas presentes nos mesmos concursos.'
+                      : page === 'generation'
+                        ? 'Descreva, confira as regras e gere jogos reproduzíveis.'
+                        : 'Confira os dados e o funcionamento desta entrega.'}
               </p>
             </div>
-            <span className="phase-badge">Etapa 4 · Indicadores</span>
+            <span className="phase-badge">Etapa 6 · Geração</span>
           </div>
           <section
             className={`connection-strip ${connection.state}`}
@@ -232,6 +260,10 @@ export function App() {
             <Results connection={connection} onRefresh={verify} />
           ) : page === 'analytics' ? (
             <Analytics connection={connection} onResults={() => setPage('results')} />
+          ) : page === 'combinations' ? (
+            <Combinations connection={connection} />
+          ) : page === 'generation' ? (
+            <Generation connection={connection} />
           ) : (
             <section className="validation-panel" aria-labelledby="validation-heading">
               <div className="panel-heading">
@@ -272,16 +304,16 @@ export function App() {
                 </button>
               </div>
               <div className="validation-instructions">
-                <h3>Validar os Indicadores</h3>
+                <h3>Validar a Geração de Jogos</h3>
                 <p>
                   Em Análises, selecione um intervalo de um único concurso e confira as contagens
-                  com as dezenas do histórico. Compare depois os últimos 30 concursos com o
-                  histórico completo.
+                  com as dezenas do histórico. Em Combinações, consulte um grupo desse concurso: a
+                  contagem deve ser 1. Em Gerar Jogos, confira as regras antes de confirmar,
+                  verifique os indicadores e exporte o CSV.
                 </p>
                 <p>
                   Para conferir a recuperação de falhas, execute frontend e backend separados
-                  conforme o manual. A conclusão deste roteiro não avança automaticamente para a
-                  etapa de combinações.
+                  conforme o manual. A próxima etapa funcional aguarda sua validação.
                 </p>
               </div>
             </section>
@@ -305,7 +337,7 @@ export function App() {
         </div>
         <p>
           Busque o histórico oficial ou selecione o XLSX da Caixa. Os arquivos originais são
-          preservados; o SQLite guarda somente o número do concurso e as 15 dezenas.
+          preservados; o SQLite guarda o número do concurso, a data do sorteio e as 15 dezenas.
         </p>
         <ol className="help-list">
           <li>

@@ -10,10 +10,10 @@ Cabeçalho, conteúdo e rodapé usam grid `auto minmax(0,1fr) auto` dentro de `1
 
 ## Persistência
 
-Banco padrão `%LOCALAPPDATA%/LotoFacil/lotofacil.db`; `LOTOFACIL_DATA_DIR` permite diretório absoluto fora do OneDrive. O esquema inicial em `backend/src/schema.sql` usa `PRAGMA user_version=1`; versões de esquema futuras são recusadas por este binário. WAL, busy timeout de dez segundos e pool de quatro conexões.
+Banco padrão `%LOCALAPPDATA%/LotoFacil/lotofacil.db`; `LOTOFACIL_DATA_DIR` permite diretório absoluto fora do OneDrive. O esquema atual usa `PRAGMA user_version=2`, com migração transacional automática do esquema 1; versões futuras são recusadas por este binário. WAL, busy timeout de dez segundos e pool de quatro conexões.
 
-- `results`: chave `contest` e `n01`…`n15`, em ordem estritamente crescente, entre 1 e 25. Não guarda data, prêmios, local ou dados extras do arquivo.
-- `metadata`: revisão inteira dos dados, incrementada somente quando concursos novos são incluídos.
+- `results`: chave `contest` e `n01`…`n15`, em ordem estritamente crescente, entre 1 e 25. Guarda também `draw_date`, data civil ISO YYYY-MM-DD; não guarda prêmios ou local.
+- `metadata`: revisão inteira dos dados, incrementada quando concursos novos são incluídos ou datas ausentes são preenchidas.
 - `imports`: origem da operação, data/hora UTC e resumo JSON das contagens/ocorrências, sem planilha completa ou caminho do arquivo local.
 
 A gravação reconsulta os dados dentro de uma transação, preserva existentes e grava inclusões, revisão e resumo atomicamente. Falhas provocam rollback. O serviço serializa importações/revisões; não há substituição de divergências. Uma importação manual pode ter conteúdo não oficial: a interface informa a fonte e não certifica autenticidade do arquivo.
@@ -33,7 +33,7 @@ As mutações exigem `x-lotofacil-client: local-ui`, também em uploads, impedin
 | Método e Caminho | Contrato |
 | --- | --- |
 | `GET /api/health` | `{status:"ok", version:"0.1.0", review_version:"AAAA.MM.DD HH:MM"}` |
-| `GET /api/status` | `{phase:"data",storage_ready:true,import_available:true,summary:{total,first_contest,last_contest,missing,revision}}` |
+| `GET /api/status` | `{phase:"data",storage_ready:true,import_available:true,summary:{total,first_contest,last_contest,missing,revision,last_import_at,dates_missing}}` |
 | `GET /api/results?before=N&contest=N` | `{rows:[{contest,numbers:[15 inteiros]}],next_before:N|null}`; até 30, ordem decrescente, busca opcional exata |
 | `GET /api/analytics?window=last&count=30` | Indicadores da janela e comparação com o histórico na mesma revisão; também aceita `window=all` ou `window=range&from=N&to=N` |
 | `POST /api/imports/file` | Corpo binário XLSX, até 10 MB; inicia tarefa e retorna seu estado |
@@ -86,3 +86,64 @@ Comparativo geral inclui a janela selecionada e usa somente dados já importados
 Usa Start-Process com janela oculta, logs em arquivos distintos de stdout/stderr e espera de saúde por até 20 segundos. Verifica revisão antes de reutilizar a instância; não substitui silenciosamente outro serviço. `-Parar` verifica saúde e caminho do executável associado à porta antes de encerrar. `-SemNavegador` facilita execução sem abrir aba. Não altera políticas do Windows.
 
 Na etapa 4, a compilação dos testes Rust e o Clippy passaram, mas a execução do novo harness de testes foi bloqueada pelo Controle de Aplicativo (4551). Não declarar a suíte Rust atual como aprovada. A aplicação release executou; os cálculos foram conferidos pela API com referência independente em Python, incluindo bases temporárias com lacunas e vazias. Ver evidências no diário.
+
+## Etapa 5 — Motor de Combinações
+
+`backend/src/combinations.rs`: router com estado próprio compartilhado, snapshot SQLite consistente e trabalho em `spawn_blocking`. Grupos usam máscaras u32 de 25 bits; subgrupos enumerados pelo método de incremento binário e indexados por soma combinatória (tabela binomial pré-calculada). Vetor de contagem limitado a C(25,k), no máximo 5.200.300 entradas u32 (~20 MiB). Máscaras e pares de ranking também limitados por esse universo; memória de trabalho dos vetores fica abaixo de 100 MiB, além do histórico e overhead do processo. Cache anterior liberado no início; somente um cálculo ativo. Não há mudança de schema ou escrita no banco.
+
+- `POST /api/combinations`: JSON `{window:"last",count:30,k:2,numbers:[1,2]}`. `numbers` opcional; ausência seleciona ranking. Outras janelas seguem `/analytics`. Retorna `{cached:boolean}`. Repetição do último cálculo completo com parâmetros idênticos reutiliza cache; concorrência retorna 409.
+- `GET /api/combinations?page=0`: `{job,rows,page,has_more}`; `job` nulo antes do primeiro cálculo. Estado running/completed/cancelled, processed/total, revisão, janela, k, probability, expected, groups e message. Cada linha contém numbers/count/percentage. Paginação fixa de 30.
+- `POST /api/combinations/cancel`: sinaliza cancelamento cooperativo, observado entre concursos e antes da publicação. Ordenação final não é interrompida no meio; resultados cancelados são descartados. Todas as mutações exigem o cabeçalho local existente.
+
+Ranking só contém grupos observados; consulta específica mantém linha de zero ocorrências inclusive em janela vazia. Cada concurso conta no máximo uma vez por grupo. Desempate lexicográfico crescente. Probabilidade uniforme C(25-k,15-k)/C(25,15), expected=probability*samples. Cache somente do último resultado, chave por parâmetros e revisão; sobrevive à navegação, não ao reinício. A UI avisa quando a revisão consultada ficou antiga.
+
+## Paginação Direta dos Resultados
+
+`GET /api/results?page=N&contest=N` aceita índice de página iniciado em zero (até 33.333), com LIMIT 30/OFFSET e ordem por concurso decrescente. Não combinar `page` com `before`; a combinação retorna 400. O cursor `before` permanece compatível com clientes anteriores. O frontend calcula o total de páginas pela contagem do resumo, sem supor continuidade dos números de concurso. Em Combinações, o total é calculado pelo número de grupos retornado pelo motor, mantendo o endpoint existente.
+
+## Etapa 6 — Geração Reproduzível
+
+`backend/src/generation.rs`: interpretador local com tokenização pt-BR normalizada e reconhecimento de quantidade, janela, fixas/excluídas e filtros exatos/intervalos. Tokens desconhecidos, regras duplicadas, intervalos inválidos, pares/ímpares ou moldura/miolo incompatíveis, categorias que não totalizam 15 e limites individuais incompatíveis com as dezenas disponíveis impedem a confirmação. As interseções de múltiplos filtros restantes são resolvidas por enumeração, podendo resultar em entrega parcial/zero. Nenhuma IA, dependência nova ou migração SQLite.
+
+- `POST /api/generation/preview` recebe `{text,seed?}`; retorna id, texto, semente, algoritmo, revisão, janela efetiva, rules `{quantity,fixed,excluded,bounds}`, issues, classes[25] e reference. Regras e snapshot da classificação ficam no servidor; somente o último preview é confirmável. Janela vazia bloqueia geração.
+- `POST /api/generation` recebe `{id}`; exige preview sem issues e revisão ainda atual; retorna id da execução. Regras enviadas pelo cliente não substituem as regras revisadas no servidor. 409 em preview expirado, revisão antiga ou concorrência.
+- `GET /api/generation` retorna null ou a última execução `{id,state,preview,checked,space,games,message}`. Estados running/completed/partial/cancelled. Jogos contêm numbers, indicators e contagens hot/neutral/cold. O campo contest de indicators é uma referência hipotética para calcular repetição, não um resultado oficial ou previsão de concurso.
+- `POST /api/generation/cancel`: sinal cooperativo; mantém jogos já encontrados. Mutações usam o cabeçalho local existente.
+
+Algoritmo `combinadic-affine-v1`: universo C(quantidade disponível,15-fixas), até C(25,15)=3.268.760 candidatos. FNV-1a 64 bits da semente determina início e passo; passo ajustado até ser coprimo ao tamanho do universo. Percorre cada índice no máximo uma vez por permutação afim, decodifica por unranking lexicográfico, une fixas e aplica filtros. Não é amostragem uniforme de todas as possíveis listas de jogos; é uma seleção determinística para experimentos, sem garantia preditiva. Sem duplicatas e sem materializar todo o universo em memória. Trabalho em spawn_blocking, até 30 s ou 10.000 jogos; progresso atualizado a cada 2.048 candidatos. Memória retém no máximo um preview e uma execução com até 10.000 jogos, substituídos no próximo trabalho; sem gravação de apostas ou resultados.
+
+Reprodução exige mesma semente, regras, versão do algoritmo, classes e concurso de referência; corte por relógio pode alterar comprimento do resultado parcial. CSV UTF-8 com BOM e separador ponto e vírgula inclui parâmetros e indicadores, campos entre aspas e neutralização de prefixos interpretáveis como fórmulas. A cópia para área de transferência contém somente as dezenas. Classes derivam do snapshot consistente SQLite; repetidas compara com o último concurso efetivo da janela selecionada.
+
+## Coincidência Histórica — Algoritmo v2
+
+`Rules.max_historical_overlap` é obrigatório e assume 14. O parser reconhece `no máximo N dezenas em comum com qualquer concurso do histórico` (N=10..14) e `sem repetir jogos anteriores`. Não é possível permitir 15. A prévia expõe `history_window` e mantém internamente máscaras u32 de todos os concursos do mesmo snapshot SQLite, não serializadas; a janela de indicadores permanece independente.
+
+Depois dos filtros de indicadores, cada candidato é comparado com as máscaras históricas por popcount da interseção. A busca rejeita no primeiro resultado acima do teto; para jogos aceitos, registra o máximo exato em `Game.historical_overlap`. Nenhum resultado completo de 15 já presente pode ser emitido. O tempo de comparação integra o orçamento da geração (verificado entre candidatos) e o cancelamento permanece cooperativo. Comparação por conjunto, independente da ordenação.
+
+Versão do algoritmo passa a `combinadic-affine-v2`, pois a regra padrão altera a sequência de jogos aceitos. Reprodução requer também o histórico completo correspondente à revisão; o CSV registra teto, máximo por jogo e resumo do histórico comparado, mas não incorpora todo o banco. Sem novo endpoint, dependência ou migração. A interface exibe teto e histórico da revisão, máximo por jogo e um quarto exemplo com pares/ímpares/primos.
+
+## Seleção de Modelos e Distribuição de Repetições
+
+`Generation.tsx` mantém `selectedExample` separado do texto. Clique no modelo carrega texto e marca índice; edição manual zera seleção. Botões descritivos usam `aria-pressed`, estilo primário e sinal visual, com mensagem de modelo ativo; semente não interfere na marcação.
+
+`Repetition.tsx` apresenta os dados `repeated` já retornados por `/analytics`, com amostras do indicador (não total de concursos). Sem endpoint/schema novos. Tabela cobre k=5..15, incluindo todos os valores solicitados 7..14; usa o histograma existente de pares com Id anterior n−1, sem ligar sorteios separados por lacunas. Na janela, o antecessor pode estar fora dela, conforme contrato anterior.
+
+Referência uniforme hipergeométrica: P(K=k)=C(15,k)·C(10,15−k)/C(25,15), k=5..15, média 9. Exatamente 9: 32,15439493875353%. Percentuais históricos usam o denominador de pares válidos; referência não é estimativa histórica nem probabilidade de premiação. Valores teóricos positivos abaixo de 0,01% recebem `<0,01`. Região de tabela rotulada e focável para rolagem por teclado.
+
+## Datas — Migração 1 → 2
+
+Migração em `Storage::open`: cria tabelas quando necessário; para user_version 1, adiciona `results.draw_date TEXT` nullable, preservando concurso/dezenas; atualiza user_version para 2 no mesmo commit. Data civil normalizada ISO, sem conversão de fuso. Campo null representa registro legado/arquivo sem data; não se inventam datas.
+
+XLSX reconhece Data Sorteio, Data do Sorteio ou Data. Aceita texto DD/MM/AAAA, ISO YYYY-MM-DD e célula ExcelDateTime (incluindo calendário 1904 tratado pelo Calamine); valida calendário gregoriano/ano 1900..2100. Campo presente inválido/vazio rejeita a linha. JSON oficial lê dataApuracao. Arquivo sem coluna mantém compatibilidade com data null.
+
+A comparação distingue novo, igual, data ausente preenchível e divergência: só preenche null se as dezenas coincidirem exatamente. Data já preenchida conflitante não é sobrescrita; número/15 dezenas divergentes preservam todo o registro. Inclusões, preenchimentos, revisão e log são atômicos. Report inclui dates_completed e preview_draws (somente novos, lista completa quando new<=10; vazia para mais de 10). A revisão UI exibe as linhas antes da confirmação.
+
+`summary.last_import_at` é MAX(imports.created_at), em UTC; `dates_missing` conta draw_date null. A UI formata importação em America/Sao_Paulo com segundos. A data do sorteio usa formatação civil sem Date/UTC para evitar deslocamento de dia.
+
+Atualização com legado sem datas usa uma leitura XLSX completa para enriquecimento, em vez de consultas individuais em massa; quando não houver pendências, mantém o plano incremental anterior. Preenchimento de datas também incrementa revision e invalida snapshots antigos de geração/análises.
+
+## Seleção Visual de Concursos
+
+`Results.tsx` mantém Draw selecionado apenas no estado React. Clique na linha ou no botão semântico do concurso chama selectDraw; Enter/Espaço usam ativação nativa do botão. Botão com aria-pressed e linha destacada; volante é uma imagem acessível com descrição completa das dezenas e legenda dinâmica. Não são 25 controles de aposta.
+
+Cada consulta de resultados limpa seleção antes de carregar (página, filtro, revisão ou reconexão). Limpar Volante zera o estado. Em largura até 1100 px, scrollIntoView leva ao painel após selecionar; acima disso o aside é sticky dentro da área central, mantendo cabeçalho/rodapé fixos. Sem endpoint, alteração de schema ou gravação.

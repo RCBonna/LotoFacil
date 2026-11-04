@@ -1,0 +1,616 @@
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import { request } from './api';
+import type { Connection, WindowInfo, DrawIndicators } from './api';
+interface Rules {
+  quantity: number;
+  max_historical_overlap: number;
+  fixed: number[];
+  excluded: number[];
+  bounds: Record<string, { min: number; max: number }>;
+}
+interface Preview {
+  id: string;
+  text: string;
+  seed: string;
+  algorithm: string;
+  revision: number;
+  window: WindowInfo;
+  history_window: WindowInfo;
+  rules: Rules;
+  issues: string[];
+  classes: string[];
+  reference: { contest: number; numbers: number[] } | null;
+}
+interface Game {
+  numbers: number[];
+  indicators: DrawIndicators;
+  hot: number;
+  neutral: number;
+  cold: number;
+  historical_overlap: number;
+}
+interface Run {
+  id: string;
+  state: string;
+  preview: Preview;
+  checked: number;
+  space: number;
+  games: Game[];
+  message: string;
+}
+const labels: Record<string, string> = {
+  historical_overlap: 'Maior Coincidência Histórica',
+  evens: 'Pares',
+  odds: 'Ímpares',
+  primes: 'Primos',
+  frame: 'Moldura',
+  core: 'Miolo',
+  fibonacci: 'Fibonacci',
+  sum: 'Soma',
+  longest_run: 'Maior Sequência',
+  consecutive_pairs: 'Pares Consecutivos',
+  repeated: 'Repetidas da Referência',
+  hot: 'Quentes',
+  neutral: 'Neutras',
+  cold: 'Frias',
+  row1: 'Linha 1',
+  row2: 'Linha 2',
+  row3: 'Linha 3',
+  row4: 'Linha 4',
+  row5: 'Linha 5',
+  column1: 'Coluna 1',
+  column2: 'Coluna 2',
+  column3: 'Coluna 3',
+  column4: 'Coluna 4',
+  column5: 'Coluna 5',
+};
+const digits = (ns: number[]) => ns.map((n) => String(n).padStart(2, '0')).join(' ');
+const int = (n: number) => n.toLocaleString('pt-BR');
+const exampleLabels = [
+  'Quentes e Frias',
+  'Fixas e Primos',
+  'Fibonacci e Soma',
+  'Pares e Histórico',
+];
+const examples = [
+  'Gere 10 jogos usando os últimos 30 concursos, com 7 quentes, 5 neutras e 3 frias',
+  'Gere 10 jogos com 8 pares, entre 4 e 6 primos, mantendo 01 e 13 e excluindo 25',
+  'Gere 20 jogos; histórico completo; fibonacci entre 3 e 5; soma entre 180 e 220',
+  'Gere 10 jogos; 8 pares; 7 ímpares; entre 4 e 6 primos; no máximo 13 dezenas em comum com qualquer concurso do histórico',
+];
+function gameValue(g: Game, key: string): number | string {
+  if (key === 'historical_overlap') return g.historical_overlap;
+  if (key === 'hot' || key === 'neutral' || key === 'cold') return g[key];
+  if (key.startsWith('row')) return g.indicators.rows[Number(key.slice(3)) - 1];
+  if (key.startsWith('column')) return g.indicators.columns[Number(key.slice(6)) - 1];
+  return (g.indicators as unknown as Record<string, number | null>)[key] ?? '—';
+}
+export function Generation({ connection }: { connection: Connection }) {
+  const [text, setText] = useState(examples[1]);
+  const [selectedExample, setSelectedExample] = useState<number | null>(null);
+  const [seed, setSeed] = useState('');
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [run, setRun] = useState<Run | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [epoch, setEpoch] = useState(0);
+  const [page, setPage] = useState(0);
+  const online = connection.state === 'online';
+  const running = run?.state === 'running';
+  useEffect(() => {
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const r = await request<Run | null>('/generation');
+        if (!disposed) {
+          setRun(r);
+          if (r?.state === 'running') timer = setTimeout(() => void poll(), 500);
+        }
+      } catch (e) {
+        if (!disposed) {
+          setError(e instanceof Error ? e.message : 'Falha ao acompanhar geração.');
+          timer = setTimeout(() => void poll(), 1500);
+        }
+      }
+    }
+    if (online) void poll();
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+    };
+  }, [online, epoch]);
+  function edit(value: string) {
+    setSelectedExample(null);
+    setText(value);
+    setPreview(null);
+    setNotice('');
+    setError('');
+  }
+  async function interpret(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    setPreview(null);
+    try {
+      setPreview(
+        await request<Preview>('/generation/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, seed }),
+        })
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao interpretar texto.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function generate() {
+    if (!preview) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await request('/generation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: preview.id }),
+      });
+      setRun(null);
+      setPage(0);
+      setEpoch((e) => e + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao gerar jogos.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function cancel() {
+    try {
+      await request('/generation/cancel', { method: 'POST' });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao cancelar.');
+    }
+  }
+  async function copy() {
+    if (!run) return;
+    try {
+      await navigator.clipboard.writeText(run.games.map((g) => digits(g.numbers)).join('\r\n'));
+      setNotice('Jogos copiados.');
+    } catch {
+      setError('Não foi possível copiar. Use Exportar CSV.');
+    }
+  }
+  function csv() {
+    if (!run) return;
+    const safe = (v: unknown) =>
+      '"' +
+      String(v)
+        .replace(/^[=+@\-\t\r]/, "'$&")
+        .replaceAll('"', '""') +
+      '"';
+    const p = run.preview;
+    const keys = Object.keys(labels);
+    const header = [
+      'Jogo',
+      ...Array.from({ length: 15 }, (_, i) => `Dezena ${i + 1}`),
+      ...keys.map((k) => labels[k]),
+      'Semente',
+      'Algoritmo',
+      'Revisão',
+      'Janela',
+      'Histórico Comparado',
+      'Regras',
+      'Classes Congeladas',
+      'Concurso de Referência',
+      'Estado',
+    ];
+    const rows = run.games.map((g, i) => [
+      i + 1,
+      ...g.numbers,
+      ...keys.map((k) => gameValue(g, k)),
+      p.seed,
+      p.algorithm,
+      p.revision,
+      JSON.stringify(p.window),
+      JSON.stringify(p.history_window),
+      JSON.stringify(p.rules),
+      JSON.stringify(p.classes),
+      p.reference?.contest ?? '',
+      run.state,
+    ]);
+    const blob = new Blob(
+      ['\ufeff' + [header, ...rows].map((r) => r.map(safe).join(';')).join('\r\n')],
+      { type: 'text/csv;charset=utf-8' }
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `lotofacil-jogos-${run.id}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setNotice('CSV exportado com jogos e parâmetros de reprodução.');
+  }
+  const last = Math.max(0, Math.ceil((run?.games.length ?? 0) / 30) - 1);
+  return (
+    <div className="generation">
+      <form onSubmit={(e) => void interpret(e)} className="generation-form">
+        <label className="filter-field" htmlFor="generation-text">
+          Descreva os Jogos
+          <textarea
+            id="generation-text"
+            required
+            maxLength={4000}
+            rows={4}
+            value={text}
+            disabled={running || busy}
+            onChange={(e) => edit(e.target.value)}
+            aria-describedby="generation-help"
+          />
+        </label>
+        <p id="generation-help">
+          Informe quantidade e filtros. O texto será interpretado localmente; você confere as regras
+          antes de gerar.
+        </p>
+        <div className="generation-examples">
+          {examples.map((example, i) => (
+            <button
+              type="button"
+              className={`button ${selectedExample === i ? 'button-primary' : 'button-secondary'}`}
+              aria-pressed={selectedExample === i}
+              disabled={busy || running}
+              key={example}
+              onClick={() => {
+                edit(example);
+                setSelectedExample(i);
+              }}
+            >
+              {selectedExample === i && <span aria-hidden="true">✓</span>}
+              {exampleLabels[i]}
+            </button>
+          ))}
+        </div>
+        <p className="example-status" role="status">
+          {selectedExample == null
+            ? 'Nenhum modelo selecionado.'
+            : `Modelo selecionado: ${exampleLabels[selectedExample]}.`}
+        </p>
+        <div className="analysis-filters">
+          <label className="filter-field">
+            Semente Opcional
+            <input
+              maxLength={100}
+              value={seed}
+              disabled={busy || running}
+              onChange={(e) => {
+                setSeed(e.target.value);
+                setPreview(null);
+              }}
+              placeholder="Gerada automaticamente"
+            />
+          </label>
+          <button className="button button-primary" disabled={!online || busy || running}>
+            {busy ? 'Processando…' : 'Interpretar Texto'}
+          </button>
+        </div>
+      </form>
+      {error && (
+        <p className="generation-error" role="alert">
+          {error}
+        </p>
+      )}
+      {notice && <p role="status">{notice}</p>}
+      {!online && <p role="status">Conecte o serviço para revisar regras e gerar jogos.</p>}
+      {preview && (
+        <section className="analysis-section generation-review" aria-labelledby="rules-heading">
+          <div className="analysis-section-heading">
+            <div>
+              <h2 id="rules-heading">Confira as Regras</h2>
+              <p>{int(preview.rules.quantity)} jogos únicos · 15 dezenas por jogo</p>
+            </div>
+          </div>
+          <div className="generation-body">
+            <p>
+              Janela: {preview.window.first_contest ?? '—'} a {preview.window.last_contest ?? '—'} ·{' '}
+              {int(preview.window.samples)} concursos · {preview.window.missing} lacunas · revisão{' '}
+              {preview.revision}
+            </p>
+            <p>
+              Fixas: {digits(preview.rules.fixed) || 'Nenhuma'} · Excluídas:{' '}
+              {digits(preview.rules.excluded) || 'Nenhuma'}
+            </p>
+            <p>
+              Coincidência histórica: no máximo{' '}
+              <strong>{preview.rules.max_historical_overlap} dezenas</strong> com qualquer um dos{' '}
+              {int(preview.history_window.samples)} concursos de todo o histórico local (
+              {preview.history_window.first_contest} a {preview.history_window.last_contest}). Jogos
+              idênticos aos já sorteados são sempre excluídos.
+            </p>
+            {preview.history_window.missing > 0 && (
+              <p className="gap-note">
+                Há {preview.history_window.missing} lacunas no intervalo histórico; concursos
+                ausentes não podem ser comparados.
+              </p>
+            )}
+            <dl className="generation-rules">
+              {Object.entries(preview.rules.bounds).map(([key, b]) => (
+                <div key={key}>
+                  <dt>{labels[key] ?? key}</dt>
+                  <dd>{b.min === b.max ? b.min : `${b.min} a ${b.max}`}</dd>
+                </div>
+              ))}
+            </dl>
+            {Object.keys(preview.rules.bounds).length === 0 && (
+              <p>Sem filtros de indicadores: somente fixas e excluídas, quando informadas.</p>
+            )}
+            <p className="generation-seed">
+              Semente: <code>{preview.seed}</code>
+            </p>
+            <p>
+              Algoritmo: {preview.algorithm}. Repetidas usa o concurso{' '}
+              {preview.reference?.contest ?? '—'} como referência.
+            </p>
+            <details>
+              <summary>Conferir Classes Congeladas</summary>
+              {[
+                ['hot', 'Quentes'],
+                ['neutral', 'Neutras'],
+                ['cold', 'Frias'],
+              ].map(([key, label]) => (
+                <p key={key}>
+                  {label}: {digits(preview.classes.flatMap((c, i) => (c === key ? [i + 1] : [])))}
+                </p>
+              ))}
+            </details>
+            {preview.issues.length > 0 ? (
+              <div role="alert">
+                <h3>Corrija Antes de Gerar</h3>
+                <ul>
+                  {preview.issues.map((m, i) => (
+                    <li key={i}>{m}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p>
+                Os filtros reconhecidos estão acima. Combinações de filtros muito restritivas podem
+                produzir menos jogos que o solicitado.
+              </p>
+            )}
+            <button
+              className="button button-primary"
+              disabled={
+                !online ||
+                busy ||
+                running ||
+                preview.issues.length > 0 ||
+                preview.revision !== connection.summary?.revision
+              }
+              onClick={() => void generate()}
+            >
+              Confirmar Regras e Gerar
+            </button>
+            {preview.revision !== connection.summary?.revision && (
+              <p>O histórico mudou. Interprete o texto novamente.</p>
+            )}
+          </div>
+        </section>
+      )}
+      {run && (
+        <section className="analysis-section generation-output" aria-labelledby="games-heading">
+          <div className="analysis-section-heading">
+            <div>
+              <h2 id="games-heading">Jogos Gerados</h2>
+              <p role="status">
+                {run.message} {int(run.games.length)} de {int(run.preview.rules.quantity)} jogos.
+              </p>
+            </div>
+            <div className="generation-actions">
+              {running ? (
+                <button className="button button-secondary" onClick={() => void cancel()}>
+                  Cancelar Geração
+                </button>
+              ) : (
+                <>
+                  <button
+                    className="button button-secondary"
+                    disabled={!run.games.length}
+                    onClick={() => void copy()}
+                  >
+                    Copiar Jogos
+                  </button>
+                  <button
+                    className="button button-primary"
+                    disabled={!run.games.length}
+                    onClick={csv}
+                  >
+                    Exportar CSV
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+          <div className="generation-body">
+            <p>
+              Revisão {run.preview.revision} · algoritmo {run.preview.algorithm} · semente{' '}
+              <code>{run.preview.seed}</code>
+            </p>
+            <p>
+              {int(run.checked)} candidatos verificados de {int(run.space)} possíveis com as
+              fixas/excluídas.
+            </p>
+            {running && (
+              <progress aria-label="Candidatos verificados" value={run.checked} max={run.space} />
+            )}
+            <details>
+              <summary>Regras desta Geração</summary>
+              <p>{run.preview.text}</p>
+              <p>
+                Janela: {run.preview.window.first_contest} a {run.preview.window.last_contest}. As
+                classes e regras estão registradas no CSV.
+              </p>
+            </details>
+          </div>
+          {!running && run.games.length > 0 && (
+            <>
+              <div
+                className="combo-table"
+                tabIndex={0}
+                role="region"
+                aria-label="Jogos e indicadores, tabela com rolagem horizontal"
+              >
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Jogo / Dezenas</th>
+                      {[
+                        'historical_overlap',
+                        'evens',
+                        'odds',
+                        'primes',
+                        'frame',
+                        'core',
+                        'fibonacci',
+                        'sum',
+                        'hot',
+                        'neutral',
+                        'cold',
+                        ...Object.keys(run.preview.rules.bounds).filter(
+                          (k) =>
+                            ![
+                              'historical_overlap',
+                              'evens',
+                              'odds',
+                              'primes',
+                              'frame',
+                              'core',
+                              'fibonacci',
+                              'sum',
+                              'hot',
+                              'neutral',
+                              'cold',
+                            ].includes(k)
+                        ),
+                      ].map((k) => (
+                        <th key={k}>{labels[k]}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {run.games.slice(page * 30, (page + 1) * 30).map((g, i) => (
+                      <tr key={g.numbers.join('-')}>
+                        <td>
+                          <strong>{page * 30 + i + 1}.</strong> {digits(g.numbers)}
+                        </td>
+                        {[
+                          'historical_overlap',
+                          'evens',
+                          'odds',
+                          'primes',
+                          'frame',
+                          'core',
+                          'fibonacci',
+                          'sum',
+                          'hot',
+                          'neutral',
+                          'cold',
+                          ...Object.keys(run.preview.rules.bounds).filter(
+                            (k) =>
+                              ![
+                                'historical_overlap',
+                                'evens',
+                                'odds',
+                                'primes',
+                                'frame',
+                                'core',
+                                'fibonacci',
+                                'sum',
+                                'hot',
+                                'neutral',
+                                'cold',
+                              ].includes(k)
+                          ),
+                        ].map((k) => (
+                          <td key={k}>{gameValue(g, k)}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="combo-pagination">
+                <button
+                  className="button button-secondary"
+                  disabled={page === 0}
+                  onClick={() => setPage(0)}
+                >
+                  Início
+                </button>
+                <button
+                  className="button button-secondary"
+                  disabled={page === 0}
+                  onClick={() => setPage((p) => p - 1)}
+                >
+                  Anterior
+                </button>
+                <span>
+                  Página {page + 1} de {last + 1}
+                </span>
+                <button
+                  className="button button-secondary"
+                  disabled={page >= last}
+                  onClick={() => setPage((p) => p + 1)}
+                >
+                  Próxima
+                </button>
+                <button
+                  className="button button-secondary"
+                  disabled={page >= last}
+                  onClick={() => setPage(last)}
+                >
+                  Fim
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+      <details className="combo-definitions">
+        <summary>Regras Aceitas e Limites</summary>
+        <p>
+          Jogos idênticos a qualquer concurso do histórico local são sempre bloqueados (máximo
+          padrão: 14 dezenas em comum). Para restringir mais, escreva “no máximo 13 dezenas em comum
+          com qualquer concurso do histórico”. Aceita limites de 10 a 14; limite 13 também exclui
+          coincidências de 14 e 15. Essa comparação usa todo o histórico local, mesmo se os
+          indicadores usarem só os últimos 30 concursos. Regras muito restritivas podem resultar em
+          zero jogos. Não é uma vantagem probabilística demonstrada.
+        </p>
+        <p>
+          Use “Gere 10 jogos”, “últimos 30 concursos”, “histórico completo” ou “concursos 1 a 100”.
+          Sem janela explícita, usamos os últimos 30 concursos. Dezenas: “fixas 01 13” e “excluir
+          25”. Filtros: “8 pares”, “entre 4 e 6 primos” ou “soma entre 180 e 220”.
+        </p>
+        <p>
+          Indicadores: pares, ímpares, primos, moldura, miolo, fibonacci, soma, sequência (maior
+          sequência), consecutivos (pares adjacentes), repetidas, quentes, neutras, frias, linha1 a
+          linha5 e coluna1 a coluna5. Separe instruções por ponto e vírgula. Trechos desconhecidos
+          bloqueiam a geração; não há IA externa.
+        </p>
+        <p>
+          Até 10.000 jogos e 30 segundos por execução. Cancelamento, limite de tempo ou universo
+          esgotado preservam jogos válidos encontrados e informam o motivo. Mesma semente, regras,
+          algoritmo, classes e histórico completo produzem a mesma sequência; um corte por tempo
+          pode mudar a quantidade parcial. Jogos ficam em memória até nova geração ou reinício;
+          exporte para guardar.
+        </p>
+      </details>
+      <p className="analysis-context">
+        Jogos simulados, sem registro de aposta na Caixa. Frequências e filtros não aumentam a
+        probabilidade teórica de uma combinação específica.
+      </p>
+    </div>
+  );
+}

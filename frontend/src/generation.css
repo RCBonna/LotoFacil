@@ -1,0 +1,86 @@
+.generation-form {
+  margin-bottom: 24px;
+}
+.generation-form textarea {
+  min-height: 120px;
+  resize: vertical;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--color-control-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+.generation-form > p {
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+  margin: 8px 0 16px;
+  max-width: 75ch;
+}
+.generation-examples,
+.generation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.generation-examples {
+  margin-bottom: 20px;
+}
+.generation-form .filter-field input {
+  width: min(100%, 320px);
+  text-align: left;
+}
+.generation-review,
+.generation-output {
+  margin: 24px 0;
+}
+.generation-body {
+  padding: 20px;
+  font-size: 0.8125rem;
+}
+.generation-body p {
+  margin-bottom: 12px;
+  max-width: 75ch;
+}
+.generation-body details {
+  margin: 16px 0;
+}
+.generation-body ul {
+  padding-left: 20px;
+  margin: 12px 0 20px;
+}
+.generation-body li {
+  margin-top: 8px;
+}
+.generation-rules {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 32px;
+  margin: 20px 0;
+}
+.generation-rules > div {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+.generation-rules dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.generation code {
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+}
+.generation-error {
+  margin: 16px 0;
+  color: var(--color-warning);
+}
+
+.generation-form .example-status {
+  margin: 8px 0 20px;
+}

@@ -10,3 +10,6 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>
 );
+import './combinations.css';
+
+import './generation.css';

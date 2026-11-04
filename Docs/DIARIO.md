@@ -135,3 +135,93 @@
 - A checagem do primeiro staging identificou linhas vazias extras no fim de alguns arquivos novos; normalizadas antes do commit, sem mudança funcional.
 - Tipos, formatação e referência independente em sete janelas novamente aprovados antes da publicação. A suíte Rust continua com a limitação Windows documentada.
 - O desligamento autorizado pelo usuário será solicitado após confirmar a sincronização deste registro documental. Nenhum fechamento forçado de aplicativos foi solicitado.
+
+## 27/10/2026 — Etapa 5: Combinações
+
+- Usuário autorizou retomar o serviço e implementar a próxima funcionalidade. Serviço iniciado, SQLite preservado (3.813 concursos, revisão 1).
+- Implementadas consulta específica e ranking de grupos de 2 a 15 dezenas; janelas completa, recentes e intervalo; resultados paginados, progresso, cancelamento e cache do último cálculo por revisão/janela/grupo/tamanho.
+- Contagem em thread de trabalho, máscaras de 25 bits e índice combinatório denso. Limite estrutural C(25,k), até 5.200.300 contadores; apenas um cálculo ativo e um resultado em memória, sem persistência adicional.
+- Correções durante implementação: integração da rota/tela, referência de tipos Rust, remoção de botão duplicado, índice combinatório pré-calculado e liberação do cache anterior antes do novo cálculo.
+- Validação: TypeScript, build frontend/backend, Clippy com warnings negados e Prettier aprovados; 22 testes Playwright aprovados, incluindo tela real e Axe em 390/768/1440 px; screenshots inspecionados. Referência Python independente conferiu os 14 tamanhos, todas as páginas em três concursos, desempates, cache, consulta zero, janela vazia, entradas inválidas e cancelamento. Ranking k=8 sobre os 3.813 concursos: 1.081.575 grupos observados, aproximadamente 1,34 s nesta máquina.
+- Suíte Rust (24 testes definidos) compilou, mas o harness não concluiu nem produziu resultados; execução interrompida. Bloqueio Windows era conhecido, mas a causa da tentativa atual não foi confirmada por evento. Nenhuma política alterada.
+- Sem commit ou push. Etapa 6 aguarda validação do usuário.
+- Entrega final: `Versão: 2026.10.27 07:19`, serviço recompilado e reiniciado; saúde e revisão confirmadas, base continua com 3.813 concursos/revisão 1. Documentos de usuário, técnica, instalação, testes, plano e continuidade atualizados.
+
+## 27/10/2026 — Atalhos de Paginação
+
+- Pedido: acesso direto ao início e ao fim das listas.
+- Implementados botões Início/Fim em Resultados e Combinações, indicador Página X de Y e estados desabilitados nas extremidades. Layout permite quebra em telas pequenas; mantidos cabeçalho/rodapé fixos.
+- API de resultados passa a aceitar página por offset; cursor anterior preservado. Não se pressupõe sequência sem lacunas.
+- TypeScript, build frontend e Clippy aprovados. Versão da entrega: 2026.10.27 07:28. Testes de navegação direta preparados para desktop/celular; resultado registrado após execução.
+- Manuais e instruções de atualização ajustados. Sem commit/push.
+- Validação concluída: 24 testes Playwright aprovados (incluindo saltos e retorno após salto em 390/1440 px), Axe nas telas existentes sem violações nas regras testadas; API confirmou página final 127 com 3 registros e concurso 1, além de rejeição de páginas inválidas/parametrização ambígua. Prettier aprovado. Serviço ativo na versão 2026.10.27 07:28.
+
+## 27/10/2026 — Formatação dos Percentuais
+
+- Coluna Por Concurso em Combinações passa a exibir sempre duas casas decimais no padrão pt-BR (66,67%, 60,00%, 0,00%). Valores calculados/API permanecem com a precisão original.
+- Formatação restrita aos percentuais da coluna solicitada; contagens continuam inteiras. Build frontend/TypeScript aprovados. Versão: 2026.10.27 07:39.
+- Sem novas dependências ou mudanças de instalação. Sem commit/push.
+- Serviço recompilado/reiniciado; verificação no navegador confirmou duas casas nas 30 linhas da primeira página, incluindo 66,67%, 63,33% e 60,00%.
+
+## 27/10/2026 — Etapa 6: Geração de Jogos
+
+- Usuário confirmou que desejava gerar novos jogos e autorizou implementação.
+- Adicionada tela Gerar Jogos com exemplos, semente opcional, interpretação local, revisão explícita, classes congeladas, confirmação, indicadores por jogo, paginação Início/Fim, cópia e CSV com metadados de reprodução.
+- Backend interpreta quantidade/janela/fixas/excluídas/filtros exatos e intervalos; trechos desconhecidos e conflitos impedem confirmação. Snapshot/revisão e regras ficam no servidor; confirmação por id, com bloqueio de revisão antiga e concorrência.
+- Geração percorre índices combinatórios por permutação afim com semente FNV-1a, sem jogos duplicados. Limites 10.000 jogos/30 segundos; cancelamento e universo esgotado preservam jogos válidos parciais. Nenhuma gravação de apostas/histórico ou nova dependência.
+- Referência Python independente aprovada: três exemplos com filtros e reprodução; classes recalculadas a partir dos últimos 30 resultados; todos os indicadores, fixas/excluídas, 10.000 jogos únicos, rejeição de conflitos/trechos desconhecidos, entrega parcial de universo unitário e cancelamento.
+- Erros corrigidos: largura numérica no parser; avisos Clippy; tabela horizontal sem foco de teclado detectada por Axe, corrigida com região rotulada e tabindex.
+- TypeScript e Clippy com -D warnings aprovados. 24 testes anteriores passaram; três novos testes detectaram a falha de acessibilidade acima e foram repetidos após correção. Resultado final registrado abaixo.
+- Suíte Rust: três testes de domínio adicionados (parser, conflitos e unranking); compilados por Clippy --all-targets. Execução unitária não validada nesta etapa devido ao histórico de bloqueio/não conclusão no Windows; não relatar aprovação dessa suíte.
+- Manuais, técnica, instalação, plano e design atualizados. Versão final prevista: 2026.10.27 07:56. Etapa 7 aguarda validação conjunta. Sem commit/push.
+- Validação final: três testes novos aprovados após correção, com Axe sem violações nas regras testadas em 390/768/1440 px, CSV com metadados/10 jogos e bloqueio de texto desconhecido. Total de cenários de interface aprovados nesta etapa: 24 anteriores + 3 novos. Screenshots desktop/celular inspecionados. Prettier e git diff --check aprovados.
+- Serviço recompilado/reiniciado em 2026.10.27 07:56; saúde conferida. Base permanece com 3.813 concursos, revisão 1, sem lacunas.
+
+## 27/10/2026 — Coincidência Histórica na Geração
+
+- Pedido: impedir jogos já sorteados e permitir limites de dezenas já ocorridas juntas; quarto exemplo com primos/pares/ímpares.
+- Bloqueio de jogos idênticos implementado como padrão de máximo 14 dezenas em comum. Texto permite teto de 10 a 14 contra qualquer concurso do histórico local completo, independentemente da janela dos indicadores; limites duplicados/inválidos bloqueados.
+- Revisão mostra teto, quantidade/intervalo/lacunas do histórico comparado; tabela informa máximo exato por jogo. CSV inclui regra, coincidência e histórico comparado. Algoritmo v2 registra a mudança de comportamento/reprodução; snapshots de máscaras ficam em memória.
+- Referência independente aprovada contra 3.814 concursos: concurso 1 bloqueado mesmo com janela recente de um concurso; teto padrão e todos os tetos 10..14; máximo recalculado por interseção de conjuntos; limites inválidos/repetidos e frase de proteção padrão.
+- TypeScript, builds e Clippy aprovados. Corrigido aviso Clippy na atualização de progresso. Versão: 2026.10.27 14:49. Testes de interface em execução; resultado abaixo. Sem commit/push.
+- Suíte completa de interface: 27 testes aprovados, incluindo Exemplo 4, teto na revisão, coluna de coincidência, conteúdo CSV e Axe em três resoluções. Referência histórica independente aprovada.
+- Ajustada ajuda de reprodução para exigir também o mesmo histórico completo. Versão final de auditoria: 2026.10.27 14:51; nova compilação/reinício para essa entrega.
+- Entrega final 14:51 reiniciada e conferida; três cenários da geração repetidos após ajuste da ajuda e aprovados. Screenshots inspecionados; regra e Exemplo 4 confirmados na interface. Histórico local: 3.814 concursos, revisão 2.
+
+## 27/10/2026 — Modelos Selecionados e Repetição entre Concursos
+
+- Pedido: substituir nomes genéricos dos exemplos, destacar botão clicado e remover marcação ao editar; avaliar repetição entre concursos consecutivos, especialmente 7..14 dezenas.
+- Modelos renomeados por regras, com aria-pressed, destaque, marca e mensagem do modelo ativo. Edição de texto limpa seleção; semente não interfere.
+- Acrescentada seção explícita em Análises reaproveitando o histograma repeated existente, cobrindo 5..15 dezenas e comparação janela/histórico/referência uniforme. Pares sem antecessor não entram no denominador; não liga lacunas.
+- Conferência da base local: 3.814 concursos, 3.813 pares; 9 repetidas em 1.237 pares = 32,44%. Referência hipergeométrica 32,15%, média teórica 9. Sem atribuição preditiva.
+- TypeScript/build frontend aprovados; sem mudança de cálculo/persistência no backend. Versão: 2026.10.27 15:02. Testes de seleção e da tabela real preparados; resultado registrado após execução. Sem commit/push.
+- Validação final: 28 testes Playwright aprovados, incluindo seleção/troca/edição/seed, tabela real e Axe em desktop/tablet/celular. Referência Python independente recalculou interseções consecutivas, histograma e média; confirmou 1.237/3.813 = 32,4416469971% e referência 32,1543949388%, soma teórica 100%/média 9. Screenshots dos botões e tabela inspecionados. Prettier aprovado; serviço recompilado/reiniciado na versão 15:02.
+
+## 28/10/2026 — Datas dos Concursos e Prévia da Atualização
+
+- Usuário solicitou data do concurso no SQLite/tabela, data+dezenas antes de incluir até 10 novos e horário da última importação ao entrar.
+- Migração SQLite 1→2 transacional, date nullable para legado; parser gregoriano para JSON oficial e texto/Excel na planilha; divergências preservadas. Atualização detecta legado e usa XLSX completo para preencher datas, retornando depois ao incremental.
+- UI inclui Data do Sorteio, última importação confirmada com segundos/fuso São Paulo e prévia completa para 1..10 concursos novos; acima de 10 somente resumo. Datas preenchidas aparecem no resumo; revisão descartada não altera último horário.
+- Backup com serviço parado, integrity_check ok, fora do OneDrive: LOCALAPPDATA/LotoFacil/backups/before-dates-20261028-073252-0.db (e cópia do caminho virtualizado sufixo -1).
+- Teste isolado aprovado: migração de banco v1, preservação, datas ISO/ptBR/Excel, ano bissexto/invalidade, limites 10/11, prévia antes de gravar, confirmação, idempotência, divergência e cancelamento.
+- Enriquecimento real autorizado pelo pedido de datas: fonte oficial retornou 0 novos, 0 inválidos, 0 divergências e exatamente 3.815 datas preenchíveis. Somente nesse cenário foi confirmada a transação: total permanece 3.815, revisão 3→4, nenhuma dezena alterada, datas pendentes 0. Último concurso 3815 em 27/10/2026.
+- TypeScript, builds e Clippy aprovados. Erro Clippy sobre função após testes corrigido movendo parser; fixtures incrementais ajustadas para datas. Referência independente de análises passou a selecionar colunas numéricas explicitamente.
+- Versão: 2026.10.28 07:34. Testes de interface em execução. Sem commit/push.
+- Validação final: 30 testes Playwright aprovados (incluindo prévias 10/11 e data/hora São Paulo). Referência independente de análises aprovada em sete janelas após a migração, base 3.815/revisão 4. Axe real e ausência de overflow aprovados em 390/1440 px; screenshots inspecionados.
+- Comparação somente leitura com o backup confirmou identidade de todos os concursos e 15 dezenas; 3.815/3.815 datas preenchidas, user_version 2 e integrity_check ok. Última importação persiste após reinício. Prettier aprovado. Um helper visual precisou usar newContext para executar Axe; corrigido, sem mudança do produto.
+
+## 28/10/2026 — Concurso Selecionado no Volante
+
+- Pedido: clicar em um jogo da tabela para visualizar no volante lateral, inicialmente sem seleção.
+- Implementados seleção por linha/botão do concurso, teclado Enter/Espaço, destaque da linha, 15 dezenas marcadas e identificação por concurso/data. Incluído Limpar Volante; consulta/página/revisão removem seleção.
+- Volante acompanha rolagem no desktop; telas menores levam ao painel após selecionar. Imagem acessível descreve as dezenas; seleção usa cor, peso e sublinhado.
+- TypeScript/build frontend aprovados. Corrigido helper de edição que tentou reatribuir variável const; nenhum impacto nos dados.
+- Versão: 2026.10.28 07:54. Testes de clique/teclado/limpeza/página e Axe em 390/768/1440 px preparados; resultado registrado abaixo. Sem alteração de SQLite, commit ou push.
+- Ajustes da regressão: testes antigos buscavam qualquer role=status e ficaram ambíguos com a legenda acessível do volante; seletores foram delimitados ao painel de conexão. A interrupção do primeiro runner também encerrou o serviço local; ele foi reiniciado e os oito cenários afetados por conexão recusada foram repetidos. Sem alteração dos dados.
+- Validação final: 33 cenários de interface aprovados (25 da regressão e oito reexecutados após reinício), incluindo as três resoluções do volante e Axe sem violações nas regras testadas. Cliques, teclado, correspondência exata das 15 dezenas, limpeza e paginação conferidos; screenshots inspecionados. Builds, TypeScript e Prettier aprovados. Serviço ativo na versão 2026.10.28 07:54.
+
+## 04/11/2026 — Publicação Autorizada
+
+- Usuário solicitou commit e push das entregas acumuladas: combinações, geração/regras históricas, paginação, repetição entre concursos, datas/importação e seleção no volante.
+- Conferência atual: TypeScript e Prettier aprovados; branch main alinhada ao origin/main antes da publicação. Testes funcionais anteriores estão registrados acima, sem alegar nova execução nesta publicação.
+- Banco SQLite, backups, XLSX, credenciais e artefatos locais permanecem ignorados. Versão funcional preservada (2026.10.28 07:54); nenhuma mudança de código nesta etapa de publicação.

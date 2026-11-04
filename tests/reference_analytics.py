@@ -69,7 +69,7 @@ def main():
     connection = sqlite3.connect(args.database.resolve().as_uri()+'?mode=ro', uri=True)
     connection.execute('BEGIN')
     revision = connection.execute('SELECT revision FROM metadata WHERE id=1').fetchone()[0]
-    records = connection.execute('SELECT * FROM results ORDER BY contest').fetchall()
+    records = connection.execute('SELECT contest,' + ','.join('n%02d'%i for i in range(1,16)) + ' FROM results ORDER BY contest').fetchall()
     history = {row[0]: list(row[1:]) for row in records}
     items = [feature(contest, numbers, history) for contest, numbers in history.items()]
     cases = [('window=last&count=30', items[-30:]), ('window=all', items),

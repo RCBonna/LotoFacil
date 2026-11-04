@@ -18,7 +18,7 @@ Escala de espaço: base de 4 px (4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 48 e 64 p
 
 ## Estrutura e Componentes
 
-Navegação lateral no desktop; navegação horizontal adaptada no celular. Cabeçalho e rodapé permanecem no viewport por linhas de grid; somente `main` rola verticalmente. Rodapé mostra `Versão: AAAA.MM.DD HH:MM`, a partir do arquivo VERSION, sem relógio dinâmico. O volante é uma referência estática 5 × 5, sem representar sorteio ou seleção.
+Navegação lateral no desktop; navegação horizontal adaptada no celular. Cabeçalho e rodapé permanecem no viewport por linhas de grid; somente `main` rola verticalmente. Rodapé mostra `Versão: AAAA.MM.DD HH:MM`, a partir do arquivo VERSION, sem relógio dinâmico. O volante 5 × 5 começa sem seleção e destaca as 15 dezenas ao escolher um concurso do histórico, identificado por número/data. Linha e botão indicam seleção; mudança de consulta limpa a seleção. Desktop mantém o painel visível ao rolar; celular leva ao painel após escolher.
 
 Resultados usam tabela compacta de concurso + 15 dezenas, valores e cabeçalhos numéricos alinhados à direita. No celular, somente a tabela tem rolagem horizontal. Importação usa resumo linear com expansão das ocorrências e confirmação explícita; não há modal bloqueando o fluxo de trabalho.
 
@@ -29,3 +29,17 @@ Botões e links têm foco, hover e estado ocupado. As funções futuras aparecem
 ## Movimento e Acessibilidade
 
 Transições de cor de 160 ms; nenhuma animação de entrada. Respeitar `prefers-reduced-motion`. Texto normal com contraste mínimo 4,5:1 e foco distinguível. Usar texto e ícones junto às cores de status. Testar 390, 768 e 1440 px.
+
+## Tela de Combinações
+
+Reutiliza os filtros e superfícies de Análises: formulário linear, consulta específica progressiva, resumo de amostra/revisão, tabela compacta e paginação. Grupo é uma sequência textual; contagem e percentual ficam alinhados à direita. Cancelamento aparece durante execução; progresso nativo tem nome acessível. Tabela rola horizontalmente quando necessário, sem deslocar cabeçalho/rodapé do viewport. Sem novas cores ou dependências visuais.
+
+## Tela de Geração
+
+Fluxo linear: texto e exemplos → revisão explícita → confirmação → jogos e exportação. A revisão mostra janela/revisão, fixas/excluídas, intervalos e classes congeladas. Trechos desconhecidos aparecem em lista de correções e bloqueiam o botão de confirmação. Tabela compacta com dezenas e indicadores, rolagem horizontal local e paginação com Início/Fim. Mensagens distinguem conclusão, cancelamento e entrega parcial. Mantidos tokens e controles existentes, foco visível e cabeçalho/rodapé fixos; textarea e conteúdo longo adaptam-se ao viewport.
+
+A revisão da geração também mostra o teto de coincidência histórica e o intervalo/amostra completos comparados. O quarto exemplo combina pares, ímpares, primos e teto 13; a tabela inclui maior coincidência por jogo. Avisos de lacunas deixam explícita a cobertura do histórico local.
+
+Os modelos de geração têm nomes descritivos e seleção com aria-pressed, destaque e marca; editar o texto remove a seleção. A análise de repetição entre concursos ocupa seção própria antes das frequências, com tabela numérica, amostra de pares e explicação de lacunas/referência teórica. Reutilizados tokens, controles e tratamento responsivo existentes.
+
+Resultados acrescenta Data do Sorteio como coluna compacta alinhada à direita. Última importação fica em linha discreta abaixo das ações. A revisão de até 10 novos concursos usa tabela focável para data/dezenas, com rolagem horizontal local. Nenhum modal novo; confirmação continua explícita e cabeçalho/rodapé fixos.
