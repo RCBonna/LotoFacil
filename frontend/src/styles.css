@@ -36,6 +36,10 @@ button:disabled {
 a {
   color: var(--color-link);
 }
+details > summary {
+  color: var(--color-link);
+  cursor: pointer;
+}
 svg {
   flex-shrink: 0;
 }

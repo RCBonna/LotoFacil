@@ -2,17 +2,17 @@
 
 ## Entrega Atual
 
-Interface: `Versão: 2026.11.04 21:31`. Etapas 1 a 7 implementadas: estrutura Rust/React, importação e atualização incremental SQLite, indicadores, comparação de janelas combinações de 2 a 15 dezenas geração por texto e simulações retrospectivas. Iniciador PowerShell copiável para a Área de Trabalho disponível na raiz.
+Interface: `Versão: 2026.11.05 19:58`. Etapas 1 a 7 implementadas: estrutura Rust/React, importação e atualização incremental SQLite, indicadores, comparação de janelas combinações de 2 a 15 dezenas geração por texto e simulações retrospectivas. Iniciador PowerShell copiável para a Área de Trabalho disponível na raiz.
 
-O usuário solicitou a publicação em `RCBonna/LotoFacil` em 26/10/2026. A implementação foi publicada em `main`, commit `0754aacd803ea52dd5c185ba9a8ab606a8c095e9`, com hash remoto conferido. Nenhuma mudança funcional acompanha esta atualização documental; a versão da interface permanece a mesma.
+Última publicação confirmada: `main`, commit `5f64105` em RCBonna/LotoFacil. As alterações de 05/11/2026 ainda não têm commit/push, conforme instrução do usuário.
 
 ## Dados Locais
 
-Última conferência: 3.820 concursos, de 1 a 3820, sem lacunas, revisão dos dados 5, todas as datas preenchidas; esquema 2. SQLite fora do repositório/OneDrive. Banco, planilha original e artefatos gerados não são publicados; um clone precisa importar novamente os dados oficiais ou utilizar um backup local consistente.
+Última conferência: 3.820 concursos, de 1 a 3820, sem lacunas, revisão dos dados 5, todas as datas preenchidas; esquema 3 (migração em 05/11/2026). SQLite fora do repositório/OneDrive. Banco, planilha original e artefatos gerados não são publicados; um clone precisa importar novamente os dados oficiais ou utilizar um backup local consistente.
 
 ## Validação
 
-- 27 cenários de interface aprovados (24 anteriores e 3 novos), além de TypeScript, builds, formatação, Clippy e revisão visual.
+- 42 cenários de interface aprovados em 05/11/2026, além de TypeScript, builds, formatação, Clippy all-targets e revisão visual. Integrações isoladas de apostas e datas aprovadas, incluindo migrações 1→3/2→3 e rollback de resultados/acertos.
 - Referência independente em sete janelas sobre a base real e bases temporárias com lacunas e vazia.
 - A suíte Rust atual, com 27 testes definidos, compila, mas a execução atual não concluiu e foi interrompida. Smart App Control bloqueou execuções anteriores (4551); a causa atual não foi confirmada. Não relatar aprovação dessa suíte sem uma execução comprovada.
 - Assinatura de código e alteração das políticas Windows não implementadas. Ver [Assinatura de Código](ASSINATURA-DE-CODIGO.md).
@@ -62,3 +62,11 @@ Atualização 20:46: dois volantes independentes de composição em Análises (i
 
 
 Visual dos volantes atualizado em 21:23, inspirado na referência do usuário: cabeçalho magenta/trevo/wordmark e papel amarelo-claro. Grade 5×5 e interações preservadas nos quatro painéis; 39 testes de interface aprovados. Sem novas dependências, alteração de dados ou commit/push. Serviço ativo.
+
+
+## Apostas em 05/11/2026
+
+Fluxo autorizado implementado: exatamente 9 repetidas com referência explícita, seleção/declaração dos jogos apostados, próximo concurso/data consultados e reconfirmados na Caixa, persistência de apostas no SQLite e conferência transacional ao importar resultados. Nova página Minhas Apostas com filtro/paginação. Backup anterior: LOCALAPPDATA/LotoFacil/backups/before-bets-20261105-190035.db (caminho virtualizado do pacote Codex). Comparação exata com backup confirmou preservação dos 3.820 concursos e datas/revisão; nenhuma aposta de teste na base pessoal. Sem commit/push das alterações de 05/11. Aguardar auditoria do usuário antes da próxima etapa funcional; validação desta entrega no diário.
+
+
+Atualização 19:21: referência configurável em 8/9/10, modo variável ou subconjunto escolhido automaticamente e fixado em todos os jogos. Escolha congelada pela semente, respeitando fixas/exclusões; outros filtros podem restringir. Sem nova migração; aguardando auditoria conjunta.

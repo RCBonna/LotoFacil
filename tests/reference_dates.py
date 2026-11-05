@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory(prefix='date-integration-',dir=ROOT) as td:
    for _ in range(200):
     try:api('/health');break
     except Exception:time.sleep(.05)
-   c=sqlite3.connect(db);assert c.execute('PRAGMA user_version').fetchone()[0]==2;assert c.execute('SELECT COUNT(*) FROM results').fetchone()[0]==2;c.close()
+   c=sqlite3.connect(db);assert c.execute('PRAGMA user_version').fetchone()[0]==3;assert c.execute('SELECT COUNT(*) FROM results').fetchone()[0]==2;c.close()
    assert api('/status')['summary']['dates_missing']==2
    original=list(range(1,16));records=[(1,'29/02/2024',original),(2,datetime.date(2024,3,1),original),(3,'2024-03-02',original)]
    j=preview(records);r=j['report'];assert r['new']==1 and r['dates_completed']==2 and r['preview_draws'][0]['draw_date']=='2024-03-01',r
@@ -46,5 +46,5 @@ with tempfile.TemporaryDirectory(prefix='date-integration-',dir=ROOT) as td:
    j=preview([(i,'03/03/2024',original) for i in range(4,15)]);assert j['report']['new']==11 and not j['report']['preview_draws'];api('/tasks/'+j['id']+'/cancel',{})
    j=preview([(i,'03/03/2024',original) for i in range(4,14)]);assert len(j['report']['preview_draws'])==10;api('/tasks/'+j['id']+'/cancel',{})
    assert api('/status')['summary']['total']==3
-   print('Date integration OK: migration1->2, leap date, Excel date, preview10/11, confirmation, backfill, timestamp, conflicts, cancellation, idempotency')
+   print('Date integration OK: migration1->3, leap date, Excel date, preview10/11, confirmation, backfill, timestamp, conflicts, cancellation, idempotency')
   finally:process.terminate();process.wait(timeout=10)

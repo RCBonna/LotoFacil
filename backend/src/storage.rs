@@ -40,7 +40,7 @@ impl Storage {
         let schema: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&pool)
             .await?;
-        if schema > 2 {
+        if schema > 3 {
             return Err(sqlx::Error::Protocol(
                 "Banco pertence a uma versão mais recente da aplicação.".into(),
             ));
@@ -54,7 +54,7 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
-        sqlx::query("PRAGMA user_version=2")
+        sqlx::query("PRAGMA user_version=3")
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
@@ -177,6 +177,7 @@ impl Storage {
                 .await
                 .map_err(db_error)?;
         }
+        report.bets_checked = crate::bets::settle(&mut tx).await.map_err(db_error)?;
         sqlx::query("INSERT INTO imports(id,source,report) VALUES(?,?,?)")
             .bind(uuid::Uuid::new_v4().to_string())
             .bind(source)

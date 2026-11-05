@@ -1,10 +1,17 @@
 use crate::domain::Draw;
 use reqwest::{Client, Url};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 pub const MAX_FILE: usize = 10 * 1024 * 1024;
+#[derive(Clone, Deserialize, Serialize)]
+pub struct NextContest {
+    pub contest: i64,
+    pub draw_date: String,
+    pub latest_contest: i64,
+    pub source: String,
+}
 #[derive(Clone)]
 pub struct Caixa {
     client: Client,
@@ -22,6 +29,34 @@ struct Payload {
 }
 
 impl Caixa {
+    pub async fn next_contest(&self) -> Result<NextContest, String> {
+        let cancel = CancellationToken::new();
+        let base = self.base(&cancel).await?;
+        let url = format!("{base}/api/lotofacil");
+        let bytes = self.bytes(&url, &cancel).await?;
+        #[derive(Deserialize)]
+        struct NextPayload {
+            numero: i64,
+            #[serde(rename = "numeroConcursoProximo")]
+            next: i64,
+            #[serde(rename = "dataProximoConcurso")]
+            date: String,
+        }
+        let payload: NextPayload = serde_json::from_slice(&bytes)
+            .map_err(|_| "A Caixa não informou o próximo concurso e sua data.".to_string())?;
+        if !(1..1_000_000).contains(&payload.numero)
+            || payload.next <= payload.numero
+            || payload.next > 1_000_000
+        {
+            return Err("Próximo concurso oficial inválido. Tente consultar novamente.".into());
+        }
+        Ok(NextContest {
+            contest: payload.next,
+            draw_date: crate::domain::parse_date(&payload.date)?,
+            latest_contest: payload.numero,
+            source: url,
+        })
+    }
     pub fn new() -> Result<Self, reqwest::Error> {
         Ok(Self {
             client: Client::builder()

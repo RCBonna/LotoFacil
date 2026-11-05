@@ -55,6 +55,8 @@ pub struct Report {
     pub rejected: usize,
     pub conflicts: usize,
     pub added: usize,
+    #[serde(default)]
+    pub bets_checked: usize,
     pub issues: Vec<Issue>,
     pub issues_truncated: bool,
 }

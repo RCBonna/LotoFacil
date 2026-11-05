@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { request } from './api';
+import { RegisterBets } from './Bets';
 import type { Connection, WindowInfo, DrawIndicators } from './api';
 interface Rules {
   quantity: number;
@@ -21,6 +22,7 @@ interface Preview {
   issues: string[];
   classes: string[];
   reference: { contest: number; numbers: number[] } | null;
+  reference_selection?: { count: number; mode: 'variable' | 'fixed'; fixed: number[] } | null;
 }
 interface Game {
   numbers: number[];
@@ -72,12 +74,14 @@ const exampleLabels = [
   'Fixas e Primos',
   'Fibonacci e Soma',
   'Pares e Histórico',
+  'Referência Fixa',
 ];
 const examples = [
   'Gere 10 jogos usando os últimos 30 concursos, com 7 quentes, 5 neutras e 3 frias',
   'Gere 10 jogos com 8 pares, entre 4 e 6 primos, mantendo 01 e 13 e excluindo 25',
   'Gere 20 jogos; histórico completo; fibonacci entre 3 e 5; soma entre 180 e 220',
   'Gere 10 jogos; 8 pares; 7 ímpares; entre 4 e 6 primos; no máximo 13 dezenas em comum com qualquer concurso do histórico',
+  'Gere 10 jogos; últimos 30 concursos',
 ];
 function gameValue(g: Game, key: string): number | string {
   if (key === 'historical_overlap') return g.historical_overlap;
@@ -90,12 +94,19 @@ export function Generation({ connection }: { connection: Connection }) {
   const [text, setText] = useState(examples[1]);
   const [selectedExample, setSelectedExample] = useState<number | null>(null);
   const [seed, setSeed] = useState('');
+  const [useReference, setUseReference] = useState(false);
+  const [referenceMode, setReferenceMode] = useState('latest');
+  const [referenceCount, setReferenceCount] = useState(9);
+  const [repeatMode, setRepeatMode] = useState<'variable' | 'fixed'>('variable');
+  const [referenceContest, setReferenceContest] = useState('');
+  const [selectedGames, setSelectedGames] = useState<number[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [run, setRun] = useState<Run | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [epoch, setEpoch] = useState(0);
+  const [followRun, setFollowRun] = useState(true);
   const [page, setPage] = useState(0);
   const online = connection.state === 'online';
   const running = run?.state === 'running';
@@ -116,21 +127,29 @@ export function Generation({ connection }: { connection: Connection }) {
         }
       }
     }
-    if (online) void poll();
+    if (online && followRun) void poll();
     return () => {
       disposed = true;
       clearTimeout(timer);
     };
-  }, [online, epoch]);
-  function edit(value: string) {
-    setSelectedExample(null);
-    setText(value);
+  }, [online, epoch, followRun]);
+  function resetSteps() {
+    setSelectedGames([]);
+    setFollowRun(false);
+    setRun(null);
+    setPage(0);
     setPreview(null);
     setNotice('');
     setError('');
   }
+  function edit(value: string) {
+    setSelectedExample(null);
+    setText(value);
+    resetSteps();
+  }
   async function interpret(e: FormEvent) {
     e.preventDefault();
+    resetSteps();
     setBusy(true);
     setError('');
     setPreview(null);
@@ -139,7 +158,14 @@ export function Generation({ connection }: { connection: Connection }) {
         await request<Preview>('/generation/preview', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text, seed }),
+          body: JSON.stringify({
+            text,
+            seed,
+            reference_count: useReference ? referenceCount : null,
+            repeat_mode: repeatMode,
+            reference_contest:
+              useReference && referenceMode === 'contest' ? Number(referenceContest) : null,
+          }),
         })
       );
     } catch (e) {
@@ -160,7 +186,9 @@ export function Generation({ connection }: { connection: Connection }) {
         body: JSON.stringify({ id: preview.id }),
       });
       setRun(null);
+      setSelectedGames([]);
       setPage(0);
+      setFollowRun(true);
       setEpoch((e) => e + 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao gerar jogos.');
@@ -206,6 +234,8 @@ export function Generation({ connection }: { connection: Connection }) {
       'Regras',
       'Classes Congeladas',
       'Concurso de Referência',
+      'Modo da Referência',
+      'Subconjunto Fixo da Referência',
       'Estado',
     ];
     const rows = run.games.map((g, i) => [
@@ -220,6 +250,8 @@ export function Generation({ connection }: { connection: Connection }) {
       JSON.stringify(p.rules),
       JSON.stringify(p.classes),
       p.reference?.contest ?? '',
+      p.reference_selection?.mode ?? '',
+      digits(p.reference_selection?.fixed ?? []),
       run.state,
     ]);
     const blob = new Blob(
@@ -265,6 +297,11 @@ export function Generation({ connection }: { connection: Connection }) {
               key={example}
               onClick={() => {
                 edit(example);
+                setUseReference(i === 4);
+                setReferenceCount(9);
+                setRepeatMode(i === 4 ? 'fixed' : 'variable');
+                setReferenceMode('latest');
+                setReferenceContest('');
                 setSelectedExample(i);
               }}
             >
@@ -278,6 +315,93 @@ export function Generation({ connection }: { connection: Connection }) {
             ? 'Nenhum modelo selecionado.'
             : `Modelo selecionado: ${exampleLabels[selectedExample]}.`}
         </p>
+        <fieldset className="generation-reference" disabled={busy || running}>
+          <legend>Repetição de um Concurso</legend>
+          <label className="bet-confirmation">
+            <input
+              type="checkbox"
+              checked={useReference}
+              onChange={(e) => {
+                setUseReference(e.target.checked);
+                setSelectedExample(null);
+                resetSteps();
+              }}
+            />
+            Usar dezenas de um concurso de referência
+          </label>
+          {useReference && (
+            <div className="analysis-filters">
+              <label className="filter-field">
+                Quantidade de Dezenas da Referência
+                <select
+                  value={referenceCount}
+                  onChange={(e) => {
+                    setReferenceCount(Number(e.target.value));
+                    setSelectedExample(null);
+                    resetSteps();
+                  }}
+                >
+                  {[8, 9, 10].map((n) => (
+                    <option key={n} value={n}>
+                      {n} dezenas
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="filter-field">
+                Composição das Dezenas da Referência
+                <select
+                  value={repeatMode}
+                  onChange={(e) => {
+                    setRepeatMode(e.target.value as 'variable' | 'fixed');
+                    setSelectedExample(null);
+                    resetSteps();
+                  }}
+                >
+                  <option value="variable">Variar por jogo</option>
+                  <option value="fixed">Escolher automaticamente e fixar em todos</option>
+                </select>
+              </label>
+              <label className="filter-field">
+                Concurso de Referência
+                <select
+                  value={referenceMode}
+                  onChange={(e) => {
+                    setReferenceMode(e.target.value);
+                    setSelectedExample(null);
+                    resetSteps();
+                  }}
+                >
+                  <option value="latest">Último concurso da base local</option>
+                  <option value="contest">Escolher concurso</option>
+                </select>
+              </label>
+              {referenceMode === 'contest' && (
+                <label className="filter-field">
+                  Número do Concurso de Referência
+                  <input
+                    type="number"
+                    min="1"
+                    max="1000000"
+                    required
+                    value={referenceContest}
+                    onChange={(e) => {
+                      setReferenceContest(e.target.value);
+                      setSelectedExample(null);
+                      resetSteps();
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+          )}
+          <p>
+            A quantidade é exata: as demais dezenas vêm de fora do concurso de referência. No modo
+            fixo, o aplicativo escolhe um único subconjunto pela semente, respeitando fixas e
+            exclusões. Os demais filtros e o teto histórico continuam valendo; podem limitar ou
+            impedir a geração.
+          </p>
+        </fieldset>
         <div className="analysis-filters">
           <label className="filter-field">
             Semente Opcional
@@ -287,7 +411,7 @@ export function Generation({ connection }: { connection: Connection }) {
               disabled={busy || running}
               onChange={(e) => {
                 setSeed(e.target.value);
-                setPreview(null);
+                resetSteps();
               }}
               placeholder="Gerada automaticamente"
             />
@@ -352,18 +476,62 @@ export function Generation({ connection }: { connection: Connection }) {
             <p>
               Algoritmo: {preview.algorithm}. Repetidas usa o concurso{' '}
               {preview.reference?.contest ?? '—'} como referência.
+              {preview.reference && <> Dezenas: {digits(preview.reference.numbers)}.</>}
             </p>
-            <details>
+            {preview.reference_selection && (
+              <p className="reference-selection-review">
+                <strong>
+                  {preview.reference_selection.count} dezenas da referência ·{' '}
+                  {preview.reference_selection.mode === 'fixed'
+                    ? 'Fixas em Todos os Jogos'
+                    : 'Variáveis por Jogo'}
+                </strong>
+                {preview.reference_selection.mode === 'fixed' && (
+                  <>
+                    {' '}
+                    · Subconjunto automático:{' '}
+                    <strong>
+                      {digits(preview.reference_selection.fixed) ||
+                        'Indisponível; confira os erros abaixo'}
+                    </strong>
+                    .
+                  </>
+                )}{' '}
+                As outras {15 - preview.reference_selection.count} dezenas serão de fora desse
+                concurso.
+              </p>
+            )}
+            <details className="generation-classes">
               <summary>Conferir Classes Congeladas</summary>
-              {[
-                ['hot', 'Quentes'],
-                ['neutral', 'Neutras'],
-                ['cold', 'Frias'],
-              ].map(([key, label]) => (
-                <p key={key}>
-                  {label}: {digits(preview.classes.flatMap((c, i) => (c === key ? [i + 1] : [])))}
-                </p>
-              ))}
+              <div
+                className="generation-class-scroll"
+                role="region"
+                aria-label="Classes congeladas por dezena, tabela com rolagem horizontal"
+                tabIndex={0}
+              >
+                <table aria-label="Classes Congeladas">
+                  <tbody>
+                    {[
+                      ['hot', 'Quentes'],
+                      ['neutral', 'Neutras'],
+                      ['cold', 'Frias'],
+                    ].map(([key, label]) => (
+                      <tr key={key}>
+                        <th scope="row">{label}</th>
+                        {Array.from({ length: 25 }, (_, i) => (
+                          <td key={i}>
+                            {preview.classes[i] === key && (
+                              <span className={`category-tag ${key}`}>
+                                {String(i + 1).padStart(2, '0')}
+                              </span>
+                            )}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </details>
             {preview.issues.length > 0 ? (
               <div role="alert">
@@ -465,7 +633,19 @@ export function Generation({ connection }: { connection: Connection }) {
                 <table>
                   <thead>
                     <tr>
-                      <th>Jogo / Dezenas</th>
+                      <th>
+                        <label className="bet-selection">
+                          <input
+                            type="checkbox"
+                            aria-label="Selecionar todos os jogos gerados"
+                            checked={selectedGames.length === run.games.length}
+                            onChange={(e) =>
+                              setSelectedGames(e.target.checked ? run.games.map((_, i) => i) : [])
+                            }
+                          />
+                          Jogo / Dezenas
+                        </label>
+                      </th>
                       {[
                         'historical_overlap',
                         'evens',
@@ -495,7 +675,13 @@ export function Generation({ connection }: { connection: Connection }) {
                             ].includes(k)
                         ),
                       ].map((k) => (
-                        <th key={k}>{labels[k]}</th>
+                        <th key={k}>
+                          {k === 'historical_overlap'
+                            ? 'MCH'
+                            : k === 'repeated'
+                              ? 'Rep/Ref'
+                              : labels[k]}
+                        </th>
                       ))}
                     </tr>
                   </thead>
@@ -503,7 +689,24 @@ export function Generation({ connection }: { connection: Connection }) {
                     {run.games.slice(page * 30, (page + 1) * 30).map((g, i) => (
                       <tr key={g.numbers.join('-')}>
                         <td>
-                          <strong>{page * 30 + i + 1}.</strong> {digits(g.numbers)}
+                          <label className="bet-selection">
+                            <input
+                              type="checkbox"
+                              aria-label={`Selecionar jogo ${page * 30 + i + 1} para registrar aposta`}
+                              checked={selectedGames.includes(page * 30 + i)}
+                              onChange={(e) => {
+                                const index = page * 30 + i;
+                                setSelectedGames((previous) =>
+                                  e.target.checked
+                                    ? [...previous, index]
+                                    : previous.filter((n) => n !== index)
+                                );
+                              }}
+                            />
+                            <span>
+                              <strong>{page * 30 + i + 1}.</strong> {digits(g.numbers)}
+                            </span>
+                          </label>
                         </td>
                         {[
                           'historical_overlap',
@@ -541,6 +744,20 @@ export function Generation({ connection }: { connection: Connection }) {
                   </tbody>
                 </table>
               </div>
+              <p className="analysis-footnote">
+                MCH - <strong>Maior Coincidência Histórica</strong>
+                {Object.hasOwn(run.preview.rules.bounds, 'repeated') && (
+                  <>
+                    {' '}
+                    · Rep/Ref = <strong>Repetidas da Referência</strong>
+                  </>
+                )}
+              </p>
+              <RegisterBets
+                key={run.id}
+                games={selectedGames.flatMap((i) => (run.games[i] ? [run.games[i].numbers] : []))}
+                online={online}
+              />
               <div className="combo-pagination">
                 <button
                   className="button button-secondary"

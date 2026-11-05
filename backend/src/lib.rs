@@ -1,4 +1,5 @@
 pub mod analytics;
+pub mod bets;
 pub mod combinations;
 pub mod domain;
 pub mod generation;
@@ -201,6 +202,7 @@ pub fn app(frontend: PathBuf, jobs: Jobs) -> Router {
         .merge(combinations)
         .merge(generation)
         .merge(simulations)
+        .merge(bets::router())
         .route("/imports/file", post(file))
         .route("/imports/official", post(official))
         .route("/imports/update", post(update))

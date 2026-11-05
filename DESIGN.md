@@ -53,3 +53,25 @@ Indicadores por Concurso e Distribuição dos Indicadores têm volantes independ
 Volantes usam uma superfície própria inspirada na imagem fornecida: papel branco, cabeçalho magenta, trevo de quatro pétalas e wordmark itálico, faixa de marcas e área amarelo-claro. A paleta especial fica restrita aos volantes; a aplicação mantém seu tema escuro. Grade/ordem dos números preservadas. Seleções magenta e Q/N/F legíveis mantêm os sinais de estado; elementos decorativos não entram na navegação acessível. Componente compartilhado garante a mesma identidade nos quatro painéis.
 
 Números selecionados dos volantes usam preenchimento magenta e negrito, sem sublinhado, conforme ajuste solicitado pelo usuário. Links/botões de seleção nas tabelas mantêm sua indicação interativa.
+
+
+Em Gerar Jogos, “Conferir Classes Congeladas” usa o azul dos títulos expansíveis. Ao expandir, a grade tem três linhas (Quentes, Neutras, Frias) e 26 colunas: tipo + posições 01 a 25. Somente a linha da classe contém a dezena destacada; demais células vazias. Espaço de 16 px após o título e rolagem horizontal local em telas estreitas.
+
+
+Todos os títulos expansíveis (summary) seguem o azul de link, incluindo ajuda de Combinações, regras de Geração, configuração/distribuição/detalhes de Simulações e ocorrências de importação. A seta acompanha a mesma cor; teclado e foco preservados.
+
+
+A grade de classes congeladas tem contornos cinza em todas as células e dezenas centralizadas; os rótulos permanecem alinhados à esquerda.
+
+
+## Registro de Apostas
+
+Gerar Jogos inclui opção explícita de 9 repetidas, seletor de referência e concurso condicional; alterações invalidam revisão/saída. Seleção de apostas usa caixas na tabela e seleção de todos; confirmação pessoal só depois de consultar número/data oficiais. Minhas Apostas reutiliza tabelas compactas, filtro, paginação Início/Fim e estados reais vazio/carregando/erro. Acertos têm cor azul e lista textual, sem depender apenas da cor. Rolagem horizontal restrita à tabela, cabeçalho/rodapé fixos. Sem registro automático de apostas ao gerar jogos.
+
+
+### Quantidade e Composição da Referência
+
+A opção de referência aceita exatamente 8, 9 ou 10 dezenas do último concurso da base local ou de um concurso escolhido. As outras 7, 6 ou 5 dezenas vêm obrigatoriamente de fora desse concurso. “Variar por jogo” permite subconjuntos diferentes (podem repetir). “Escolher automaticamente e fixar em todos” escolhe um único subconjunto pela semente, respeitando fixas e exclusões do texto, e mantém esse subconjunto em todos os jogos. A revisão mostra as dezenas escolhidas; a escolha não recebe peso preditivo. Outros filtros continuam ativos e podem gerar incompatibilidade ou entrega parcial; alterar a semente permite outra escolha reproduzível, sem garantir que todas as sementes produzam subconjuntos diferentes. Não há seleção manual do subconjunto nesta etapa. Alterar quantidade/modo/referência invalida os passos anteriores. O modo fixo tem universo menor: sem outras restrições, no máximo 120/210/252 jogos para 8/9/10 dezenas, respectivamente.
+
+
+O exemplo “Referência Fixa” preenche 10 jogos/últimos 30 concursos e ativa 9 dezenas fixas automáticas do último concurso da base. Quantidade/modo/concurso podem ser alterados nos controles; a marcação do modelo é removida ao personalizar esses campos. Outros exemplos restauram referência desativada para não herdar regras do modelo fixo.

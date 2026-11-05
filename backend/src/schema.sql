@@ -18,3 +18,17 @@ CREATE TABLE IF NOT EXISTS imports (
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
     report TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS bets (
+    id TEXT PRIMARY KEY,
+    contest INTEGER NOT NULL CHECK(contest BETWEEN 1 AND 1000000),
+    draw_date TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    numbers TEXT NOT NULL,
+    mask INTEGER NOT NULL CHECK(mask > 0 AND mask < 33554432),
+    source TEXT NOT NULL,
+    hits INTEGER CHECK(hits BETWEEN 0 AND 15),
+    checked_at TEXT,
+    UNIQUE(contest, mask)
+);
+CREATE INDEX IF NOT EXISTS bets_contest ON bets(contest);

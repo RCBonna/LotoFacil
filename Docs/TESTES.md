@@ -148,3 +148,11 @@ Resultado final: suíte com 39 testes de interface aprovada, com três novos cen
 ## Aparência dos Volantes
 
 Entrega 2026.11.04 21:23: 39 testes Playwright existentes aprovados após a superfície LotterySlip, com contraste/Axe, teclado, seleção, ordem/contagem das dezenas e overflow em 390/768/1440 px. Capturas específicas conferidas para cabeçalho, trevo, fundo amarelo-claro, seleções magenta e categorias Q/N/F. Build/TypeScript/Prettier aprovados; API/cálculos/SQLite não alterados.
+
+
+## Apostas e Referência de 9 Dezenas
+
+`tests/reference_bets.py` requer porta 4780 livre e openpyxl; usa banco temporário fora do OneDrive e consulta real à Caixa somente para os metadados do próximo concurso (teste de rede separado das asserções de contagem). Nunca execute fixtures no banco pessoal. Confere migração 2→3, referência última/específica, exatamente 9, ausência/conflito, cadastro/duplicatas/alvo obsoleto, descarte da revisão, acertos 5/15, persistência e reimportação idempotente. Não substitui comprovação de aposta nem verifica valores de prêmio. Rust unit harness continua sujeito à limitação local do Windows registrada anteriormente.
+
+
+Referências 8/9/10: integração isolada cobre 12 cenários (quantidade × modo × referência), subconjunto comum no modo fixo, diversidade permitida no variável, complementos externos exatos, fixas/exclusões, repetição com mesma semente e limite de universo. Interface confere troca de quantidade/modo, revisão e limpeza dos passos em 390/768/1440 px.

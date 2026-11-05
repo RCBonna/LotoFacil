@@ -267,3 +267,71 @@
 - Usuário autorizou commit e push das alterações acumuladas desde afdd9df: simulações retrospectivas, volantes de composição e aparência inspirada no modelo, incluindo remoção do sublinhado.
 - Conferência pré-publicação: TypeScript e Prettier aprovados; main alinhada ao remoto. Validações funcionais anteriores e limitações estão registradas acima; não foram repetidas nesta publicação. Versão funcional preservada: 2026.11.04 21:31.
 - SQLite, backups, planilhas e artefatos locais permanecem fora da publicação.
+
+
+## 05/11/2026 — Limpeza dos Passos da Geração
+
+- Corrigida a permanência de jogos antigos após editar regras: texto, exemplos e semente invalidam revisão, resultados, paginação e mensagens. Nova interpretação também limpa a saída anterior.
+- Consulta da execução anterior desativada após edição, com descarte de respostas pendentes pelo ciclo do efeito. Nova geração reativa acompanhamento. Manual e documentação técnica atualizados; instalação sem mudanças. TypeScript aprovado; validação funcional e recompilação em andamento. Sem commit/push.
+- Primeira tentativa de teste apontou o defeito na versão antiga ainda servida em 4780; outra execução foi interrompida pelo reinício do serviço. Corrigida a sequência operacional: parar, atualizar versão, recompilar frontend/backend e reiniciar antes de repetir os testes. Builds aprovados; versão 2026.11.05 17:20.
+- Validação final: 3 testes Playwright aprovados (390/768/1440 px), incluindo limpeza após texto, exemplo e semente, nova geração e CSV; Axe sem violações nos critérios executados. Prettier e git diff --check aprovados. Serviço disponível para auditoria, sem commit/push.
+
+
+## 05/11/2026 — Grade das Classes Congeladas
+
+- Ajustado título expansível para azul; listas substituídas por tabela de três linhas e 26 colunas, conforme posições 01–25 descritas pelo usuário. Mantidos rótulos e cores semânticas das classes, intervalo antes da grade e rolagem local. Sem alterações em classificações, API ou instalação. Validação em andamento; sem commit/push.
+- Builds frontend/backend, TypeScript, Prettier e diff aprovados. Verificação no navegador em 390/768/1440 px confirmou 3×26 células e correspondência exata com classes da revisão; sem overflow da página e Axe sem violações. Capturas locais geradas. Helper de Axe exigiu browser.newContext (corrigido; repetição aprovada). Serviço reiniciado, Versão: 2026.11.05 17:34.
+
+
+## 05/11/2026 — Cor dos Títulos Expansíveis
+
+- Padronizado globalmente details > summary em azul de link, incluindo Como o Cálculo Funciona e tópicos equivalentes de Geração, Simulações e importação. Cursor interativo consistente; sem mudança de conteúdo, API ou instalação. Validação em andamento, sem commit/push.
+- Frontend/backend recompilados e serviço reiniciado: Versão: 2026.11.05 18:41. TypeScript, Prettier e diff aprovados. Navegador confirmou cor do token de link e abertura por Enter em Combinações, Geração, Simulações e Análises. Primeira comparação do helper usou link da marca (cor distinta); corrigido para comparar diretamente o token, com conferência aprovada.
+
+
+## 05/11/2026 — Contornos da Grade de Classes
+
+- Adicionadas linhas cinza entre todas as células e centralizadas as dezenas, mantendo cores e posições das classes. Rótulos à esquerda. Ajuste visual sem mudanças de instalação ou API; sem commit/push.
+- Builds frontend/backend e TypeScript aprovados; diff sem erros. Navegador confirmou bordas de 1px e alinhamento central nas 75 células numéricas; captura visual conferida. Serviço ativo, Versão: 2026.11.05 18:44.
+
+
+## 05/11/2026 — Referência de 9 Dezenas e Registro de Apostas
+
+- Usuário autorizou referência última/específica, registro dos jogos apostados para concurso/data oficiais e conferência automática após importação. Interpretado como exatamente 9 dezenas, explícito na UI/revisão; mantém teto histórico independente. Impeccable aplicado.
+- Fonte oficial verificada: payload fornece numeroConcursoProximo e dataProximoConcurso. Consulta e reconfirmação no salvamento, sem estimar dados; validações de jogos, declaração pessoal e deduplicação por concurso/máscara. Nova página Minhas Apostas, seleção dos jogos gerados e datas/acertos locais.
+- Esquema 3 acrescenta bets; conferência transacional junto à importação, relatório bets_checked. Dados, apostas e logs preservados em rollback. Documentação de instalação/usuário/técnica/testes e plano atualizados. TypeScript e Clippy all-targets aprovados; testes nativos isolados e validação visual em andamento. Sem commit/push.
+
+- Backup pré-migração: C:/Users/rcbon/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Local/LotoFacil/backups/before-bets-20261105-190035.db. Integridade aprovada. Serviço atualizado para 2026.11.05 19:00; migração para 3 preservou exatamente todos os 3.820 concursos/dezenas/datas, nenhuma aposta de teste no banco pessoal.
+- Integração nativa isolada aprovada: schema 2→3, exatamente 9 com última/específica (independente da janela), referência ausente/conflitante, consulta oficial real, salvar/duplicar/alvo obsoleto/validação, prévia/descartar sem acertos, transação de importação com acertos 5/15, reimportação sem reconferir, filtro e persistência após reiniciar. Python padrão sem openpyxl; utilizado runtime Python já disponível com a dependência. Teste UI inicial exigiu seletor por role de combobox em vez de rótulo exato contendo opções; helper corrigido, repetição em andamento.
+
+- Validação final: 42 testes Playwright aprovados (suíte completa), incluindo Axe/viewport 390/768/1440, seleção e confirmação das apostas com respostas simuladas somente nos testes. Captura de Minhas Apostas conferida. Integração nativa ampliada confirmou rollback conjunto de resultado/acertos quando log falha, persistência após reinício e deduplicação; regressão de datas/migração 1→3 aprovada. Rustfmt, Clippy all-targets, TypeScript, Prettier e builds aprovados. Limitação prévia de execução dos testes unitários Rust permanece documentada; não foi reportada aprovação deles.
+- Serviço reiniciado após fixtures, memória de geração/simulação de testes limpa. Nenhuma aposta de teste no banco pessoal. Versão de auditoria 2026.11.05 19:00; docs/instalação atualizados; aguarda validação conjunta. Sem commit/push.
+
+
+## 05/11/2026 — Subconjunto Fixo Automático e Quantidade 8/9/10
+
+- Solicitados modo fixo com escolha automática e quantidade configurável 8/9/10, para último concurso da base ou específico. Adicionados controles quantidade/composição, invalidação ao editar e revisão explícita das escolhidas/complemento externo. Impeccable aplicado.
+- Escolha determinística pela semente, respeitando fixas/exclusões: fixar selecionadas e excluir outras da referência garante o mesmo subconjunto em todos os jogos. Variável preserva alternativas por jogo. Filtros adicionais podem impedir/restringir; sem pesos preditivos ou seleção manual. Snapshot e CSV guardam modo/subconjunto. API antiga nine_repeated mantida compatível; esquema SQLite e instalação inalterados. Validação em andamento, sem commit/push.
+- Validação final: integração nativa ampliada aprovada (8/9/10 × fixo/variável × última/específica, complemento externo, fixas/exclusões, mesma semente, conflitos e universo parcial); regressão de apostas/conferência/rollback/persistência aprovada. Seis testes Playwright de geração/registro aprovados em 390/768/1440 px, com Axe sem violações e controles sem overflow. TypeScript/builds/Rustfmt/Clippy all-targets/Prettier/diff aprovados. Capturas dos controles e revisão fixa conferidas. Versão: 2026.11.05 19:21. Documentação atualizada; sem migração ou commit/push.
+
+
+## 05/11/2026 — Exemplo de Referência Fixa
+
+- Adicionado botão Referência Fixa: 10 jogos, janela 30, 9 dezenas fixas automáticas do último concurso da base. Seleção visível; personalizar referência limpa marcação e passos. Outros exemplos desativam referência para evitar herança de configurações. Manual/design atualizados; instalação inalterada. Sem commit/push. Validação em andamento.
+- Builds/TypeScript e formatação aprovados. Navegador em 390/768/1440 px confirmou botão marcado, referência fixa9/última, revisão com 9 escolhidas, desmarcação e limpeza ao personalizar e referência desativada ao trocar por outro exemplo; sem overflow. Serviço ativo na versão 2026.11.05 19:26.
+
+
+## 05/11/2026 — Cabeçalho Compacto MCH
+
+- Abreviado cabeçalho da tabela de jogos gerados para MCH, com legenda MCH - Maior Coincidência Histórica imediatamente abaixo. CSV mantém nome completo. Ajuste visual, instalação/API inalteradas; sem commit/push.
+- Builds/TypeScript aprovados; 3 testes Playwright de geração/CSV e acessibilidade em 390/768/1440 px aprovados, incluindo cabeçalho MCH. Serviço recompilado/reiniciado na versão 2026.11.05 19:58. Sem commit/push.
+
+
+## 05/11/2026 — Cabeçalho Rep/Ref
+
+- Abreviado Repetidas da Referência para Rep/Ref na tabela gerada, com legenda junto à de MCH quando a coluna estiver presente. CSV mantém o nome completo. Manual atualizado; instalação inalterada. Sem commit/push.
+- Builds/TypeScript aprovados; conferência real do cabeçalho/legenda no navegador concluída. Helper inicial usou singular não reconhecido pelo parser atual; repetido com gramática aceita (2 jogos). Sem alteração de parser nesta tarefa. Versão: 2026.11.05 20:04.
+
+## 05/11/2026 — Publicação Autorizada
+
+- Usuário solicitou commit/push e desligamento do notebook após a publicação. Incluídas alterações de geração, referências 8/9/10 fixas/variáveis, registro/conferência de apostas, ajustes visuais e documentação. TypeScript, Prettier e diff conferidos novamente; validações funcionais anteriores permanecem registradas acima. Versão 2026.11.05 20:04 preservada. SQLite, backups e artefatos locais excluídos do Git.

@@ -1,0 +1,131 @@
+import { test, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+for (const width of [390, 768, 1440]) {
+  test(`referência e registro de apostas em ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    const target = {
+      contest: 9999,
+      draw_date: '2027-01-01',
+      latest_contest: 9998,
+      source: 'https://servicebus2.caixa.gov.br/portaldeloterias/api/lotofacil',
+    };
+    let saved: {
+      games: number[][];
+      confirmed: boolean;
+      contest: number;
+      draw_date: string;
+    } | null = null;
+    await page.route('**/api/bets/next', (route) => route.fulfill({ json: target }));
+    await page.route(/\/api\/bets(?:\?.*)?$/, async (route) => {
+      if (route.request().method() === 'POST') {
+        saved = route.request().postDataJSON();
+        await route.fulfill({ json: { added: saved!.games.length, duplicates: 0 } });
+      } else
+        await route.fulfill({
+          json: {
+            total: 2,
+            rows: [
+              {
+                id: 'fixture-1',
+                contest: 9998,
+                draw_date: '2026-12-31',
+                created_at: '2026-11-05T20:00:00Z',
+                numbers: Array.from({ length: 15 }, (_, i) => i + 1),
+                hits: 11,
+                matched: Array.from({ length: 11 }, (_, i) => i + 1),
+                actual_date: '2026-12-31',
+                checked_at: '2027-01-01T00:00:00Z',
+              },
+              {
+                id: 'fixture-2',
+                contest: 9999,
+                draw_date: '2027-01-01',
+                created_at: '2026-11-05T20:00:00Z',
+                numbers: Array.from({ length: 15 }, (_, i) => i + 1),
+                hits: null,
+                matched: [],
+                actual_date: null,
+                checked_at: null,
+              },
+            ],
+          },
+        });
+    });
+    await page.goto('http://127.0.0.1:4780/');
+    await page.getByRole('button', { name: 'Gerar Jogos', exact: true }).click();
+    await page.getByLabel('Descreva os Jogos').fill('Gere 2 jogos');
+    await page.getByLabel('Usar dezenas de um concurso de referência').check();
+    await page
+      .getByRole('combobox', { name: 'Concurso de Referência', exact: true })
+      .selectOption('contest');
+    await page.getByLabel('Número do Concurso de Referência').fill('1');
+    const response = page.waitForResponse((r) => r.url().endsWith('/api/generation/preview'));
+    await page.getByRole('button', { name: 'Interpretar Texto', exact: true }).click();
+    const preview = await (await response).json();
+    expect(preview.reference.contest).toBe(1);
+    expect(preview.rules.bounds.repeated).toEqual({ min: 9, max: 9 });
+    await page.getByRole('button', { name: 'Confirmar Regras e Gerar' }).click();
+    await expect(page.getByRole('button', { name: 'Exportar CSV' })).toBeEnabled();
+    await page.getByRole('checkbox', { name: 'Selecionar todos os jogos gerados' }).check();
+    await page.getByRole('button', { name: 'Consultar Próximo Concurso na Caixa' }).click();
+    await expect(page.getByRole('button', { name: 'Salvar Apostas no SQLite' })).toBeDisabled();
+    await page
+      .getByLabel('Confirmo que já apostei os jogos selecionados para o concurso 9999.')
+      .check();
+    const axe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+      .analyze();
+    expect(axe.violations).toEqual([]);
+    await page.getByRole('button', { name: 'Salvar Apostas no SQLite' }).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: '2 apostas registradas' })
+    ).toBeVisible();
+    expect(saved!.games).toHaveLength(2);
+    expect(saved!.confirmed).toBe(true);
+    expect(saved!.contest).toBe(target.contest);
+    expect(saved!.draw_date).toBe(target.draw_date);
+    for (const game of saved!.games)
+      expect(game.filter((n) => preview.reference.numbers.includes(n))).toHaveLength(9);
+    await page
+      .getByRole('combobox', { name: 'Quantidade de Dezenas da Referência', exact: true })
+      .selectOption('8');
+    await expect(page.getByRole('heading', { name: 'Jogos Gerados' })).toHaveCount(0);
+    await page
+      .getByRole('combobox', { name: 'Composição das Dezenas da Referência', exact: true })
+      .selectOption('fixed');
+    const fixedResponse = page.waitForResponse((r) => r.url().endsWith('/api/generation/preview'));
+    await page.getByRole('button', { name: 'Interpretar Texto', exact: true }).click();
+    const fixed = await (await fixedResponse).json();
+    expect(fixed.reference_selection).toMatchObject({ count: 8, mode: 'fixed' });
+    expect(fixed.reference_selection.fixed).toHaveLength(8);
+    await expect(page.locator('.reference-selection-review')).toContainText(
+      'Fixas em Todos os Jogos'
+    );
+    await page.getByRole('button', { name: 'Confirmar Regras e Gerar' }).click();
+    await expect(page.getByRole('button', { name: 'Exportar CSV' })).toBeEnabled();
+    expect(
+      (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+        .violations
+    ).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true
+    );
+    await page
+      .getByRole('combobox', { name: 'Quantidade de Dezenas da Referência', exact: true })
+      .selectOption('10');
+    await expect(page.getByRole('heading', { name: 'Jogos Gerados' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Confira as Regras' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Minhas Apostas', exact: true }).click();
+    await expect(page.getByRole('cell', { name: '11 acertos', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('cell', { name: 'Aguardando Resultado', exact: true })
+    ).toBeVisible();
+    expect(
+      await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+    ).toMatchObject({ violations: [] });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true
+    );
+    await page.screenshot({ path: `.local/qa/bets-${width}.png` });
+  });
+}

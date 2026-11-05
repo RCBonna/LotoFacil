@@ -133,3 +133,8 @@ Sem dependências novas ou migração de dados. Recompile frontend/backend e rei
 ## Atualização Visual dos Volantes
 
 Sem dependências, migração ou configuração nova. O cabeçalho/trevo e as cores fazem parte do frontend compilado; usa fontes locais com fallback. Compile frontend/backend e reinicie pelo procedimento de versão para carregar o visual compartilhado. A recompilação do backend mantém o carimbo da auditoria alinhado.
+
+
+## Atualização com Apostas (Esquema 3)
+
+Pare o serviço e faça backup consistente do SQLite antes de atualizar. A primeira inicialização migra automaticamente o esquema 1/2 para 3, preservando resultados/datas e acrescentando apostas. Binários anteriores recusam esquema 3; para voltar, preserve a base atual e restaure uma cópia anterior com o binário correspondente. Inclua o arquivo SQLite completo nos backups, pois ele agora contém também jogos apostados e conferência de acertos. Não copie apenas a tabela results. Internet com certificado confiável é necessária para consultar e reconfirmar o próximo concurso antes de salvar apostas; consultar apostas já salvas é local.

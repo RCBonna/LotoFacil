@@ -347,6 +347,12 @@ export function Results({
                     </div>
                   )}
                 </dl>
+                {job.state === 'completed' && !!job.report.bets_checked && (
+                  <p role="status">
+                    {number(job.report.bets_checked)} apostas conferidas. Consulte os acertos em
+                    Minhas Apostas.
+                  </p>
+                )}
                 {!!job.report.dates_completed && (
                   <p>
                     {number(job.report.dates_completed)} datas de concursos já existentes{' '}

@@ -32,6 +32,19 @@ pub struct Rules {
     pub excluded: Vec<u8>,
     pub bounds: BTreeMap<String, Bound>,
 }
+#[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum RepeatMode {
+    #[default]
+    Variable,
+    Fixed,
+}
+#[derive(Clone, Serialize)]
+struct ReferenceSelection {
+    count: u16,
+    mode: RepeatMode,
+    fixed: Vec<u8>,
+}
 #[derive(Clone, Serialize)]
 struct Preview {
     id: String,
@@ -48,6 +61,7 @@ struct Preview {
     labels: Vec<String>,
     classes: [String; 25],
     reference: Option<Draw>,
+    reference_selection: Option<ReferenceSelection>,
 }
 #[derive(Clone, Serialize)]
 struct Game {
@@ -83,6 +97,12 @@ struct Engine {
 struct Text {
     text: String,
     seed: Option<String>,
+    #[serde(default)]
+    nine_repeated: bool,
+    reference_count: Option<u16>,
+    #[serde(default)]
+    repeat_mode: RepeatMode,
+    reference_contest: Option<i64>,
 }
 #[derive(Deserialize)]
 struct Confirm {
@@ -425,7 +445,30 @@ async fn preview(
             "Texto ou semente muito longos.",
         ));
     }
-    let (rules, query, mut issues) = parse(&input.text);
+    let (mut rules, query, mut issues) = parse(&input.text);
+    let reference_count = input.reference_count.or(input.nine_repeated.then_some(9));
+    if reference_count.is_some_and(|count| !(8..=10).contains(&count)) {
+        return Err(fail(
+            StatusCode::BAD_REQUEST,
+            "Escolha 8, 9 ou 10 dezenas da referência.",
+        ));
+    }
+    if let Some(count) = reference_count {
+        if rules
+            .bounds
+            .get("repeated")
+            .is_some_and(|b| b.min != count || b.max != count)
+        {
+            issues.push(format!("O texto conflita com a opção de exatamente {count} repetidas. Ajuste o texto ou desmarque a opção."));
+        }
+        rules.bounds.insert(
+            "repeated".into(),
+            Bound {
+                min: count,
+                max: count,
+            },
+        );
+    }
     let (revision, all) = e.storage.snapshot().await.map_err(|_| {
         fail(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -445,6 +488,76 @@ async fn preview(
             .unwrap_or("unavailable")
             .to_string()
     });
+    let reference_number = if reference_count.is_some() {
+        input
+            .reference_contest
+            .or_else(|| all.keys().next_back().copied())
+    } else {
+        analysis.window.last_contest
+    };
+    let reference = reference_number.and_then(|n| all.get(&n)).cloned();
+    if rules.bounds.contains_key("repeated") && reference.is_none() {
+        issues.push("Concurso de referência ausente na base local. Importe os resultados ou informe outro concurso.".into());
+    }
+    let seed_text = input
+        .seed
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let mut reference_selection = reference_count.map(|count| ReferenceSelection {
+        count,
+        mode: input.repeat_mode,
+        fixed: vec![],
+    });
+    if let (Some(selection), Some(reference)) = (reference_selection.as_mut(), reference.as_ref())
+        && selection.mode == RepeatMode::Fixed
+    {
+        let required: Vec<u8> = reference
+            .numbers
+            .iter()
+            .copied()
+            .filter(|n| rules.fixed.contains(n))
+            .collect();
+        let pool: Vec<u8> = reference
+            .numbers
+            .iter()
+            .copied()
+            .filter(|n| !rules.fixed.contains(n) && !rules.excluded.contains(n))
+            .collect();
+        let count = usize::from(selection.count);
+        if required.len() > count || required.len() + pool.len() < count {
+            issues.push(
+                "Não é possível escolher o subconjunto fixo com as fixas/exclusões informadas."
+                    .into(),
+            );
+        } else {
+            let slots = count - required.len();
+            let space = choose(pool.len(), slots);
+            let hash = seed(&format!(
+                "{seed_text}|reference-fixed-v1|{}|{count}",
+                reference.contest
+            ));
+            let mut chosen = required;
+            chosen.extend(unrank(&pool, hash as usize % space, slots));
+            chosen.sort_unstable();
+            for &number in &reference.numbers {
+                if chosen.contains(&number) {
+                    if !rules.fixed.contains(&number) {
+                        rules.fixed.push(number);
+                    }
+                } else if !rules.excluded.contains(&number) {
+                    rules.excluded.push(number);
+                }
+            }
+            rules.fixed.sort_unstable();
+            rules.excluded.sort_unstable();
+            selection.fixed = chosen;
+            if rules.fixed.len() > 15 {
+                issues.push(
+                    "As fixas informadas e o subconjunto automático ultrapassam 15 dezenas.".into(),
+                );
+            }
+        }
+    }
     let mut labels = vec![
         format!("{} jogos únicos de 15 dezenas", rules.quantity),
         format!("Fixas: {:?}; excluídas: {:?}", rules.fixed, rules.excluded),
@@ -452,18 +565,10 @@ async fn preview(
     for (key, b) in &rules.bounds {
         labels.push(format!("{key}: {} a {}", b.min, b.max));
     }
-    let reference = analysis
-        .window
-        .last_contest
-        .and_then(|n| all.get(&n))
-        .cloned();
     let p = Preview {
         id: uuid::Uuid::new_v4().to_string(),
         text: input.text,
-        seed: input
-            .seed
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+        seed: seed_text,
         algorithm: ALGORITHM.into(),
         revision,
         window: analysis.window,
@@ -477,6 +582,7 @@ async fn preview(
         labels,
         classes,
         reference,
+        reference_selection,
     };
     // Verify each individual bound against available numbers and fixed selections.
     let available: Vec<u8> = (1..=25).filter(|n| !p.rules.excluded.contains(n)).collect();
@@ -820,6 +926,7 @@ pub(crate) fn backtest_games(request: TrialRequest<'_>) -> Result<Trial, String>
         labels: vec![],
         classes: std::array::from_fn(|i| a.frequencies[i].category.unwrap_or("unavailable").into()),
         reference: reference.clone(),
+        reference_selection: None,
     };
     let pool: Vec<u8> = (1..=25)
         .filter(|n| !rules.fixed.contains(n) && !rules.excluded.contains(n))

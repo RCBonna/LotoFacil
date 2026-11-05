@@ -10,7 +10,7 @@ Cabeçalho, conteúdo e rodapé usam grid `auto minmax(0,1fr) auto` dentro de `1
 
 ## Persistência
 
-Banco padrão `%LOCALAPPDATA%/LotoFacil/lotofacil.db`; `LOTOFACIL_DATA_DIR` permite diretório absoluto fora do OneDrive. O esquema atual usa `PRAGMA user_version=2`, com migração transacional automática do esquema 1; versões futuras são recusadas por este binário. WAL, busy timeout de dez segundos e pool de quatro conexões.
+Banco padrão `%LOCALAPPDATA%/LotoFacil/lotofacil.db`; `LOTOFACIL_DATA_DIR` permite diretório absoluto fora do OneDrive. O esquema atual usa `PRAGMA user_version=3`, com migração transacional automática do esquema 1; versões futuras são recusadas por este binário. WAL, busy timeout de dez segundos e pool de quatro conexões.
 
 - `results`: chave `contest` e `n01`…`n15`, em ordem estritamente crescente, entre 1 e 25. Guarda também `draw_date`, data civil ISO YYYY-MM-DD; não guarda prêmios ou local.
 - `metadata`: revisão inteira dos dados, incrementada quando concursos novos são incluídos ou datas ausentes são preenchidas.
@@ -112,7 +112,7 @@ Ranking só contém grupos observados; consulta específica mantém linha de zer
 
 Algoritmo `combinadic-affine-v1`: universo C(quantidade disponível,15-fixas), até C(25,15)=3.268.760 candidatos. FNV-1a 64 bits da semente determina início e passo; passo ajustado até ser coprimo ao tamanho do universo. Percorre cada índice no máximo uma vez por permutação afim, decodifica por unranking lexicográfico, une fixas e aplica filtros. Não é amostragem uniforme de todas as possíveis listas de jogos; é uma seleção determinística para experimentos, sem garantia preditiva. Sem duplicatas e sem materializar todo o universo em memória. Trabalho em spawn_blocking, até 30 s ou 10.000 jogos; progresso atualizado a cada 2.048 candidatos. Memória retém no máximo um preview e uma execução com até 10.000 jogos, substituídos no próximo trabalho; sem gravação de apostas ou resultados.
 
-Reprodução exige mesma semente, regras, versão do algoritmo, classes e concurso de referência; corte por relógio pode alterar comprimento do resultado parcial. CSV UTF-8 com BOM e separador ponto e vírgula inclui parâmetros e indicadores, campos entre aspas e neutralização de prefixos interpretáveis como fórmulas. A cópia para área de transferência contém somente as dezenas. Classes derivam do snapshot consistente SQLite; repetidas compara com o último concurso efetivo da janela selecionada.
+Reprodução exige mesma semente, regras, versão do algoritmo, classes e concurso de referência; corte por relógio pode alterar comprimento do resultado parcial. CSV UTF-8 com BOM e separador ponto e vírgula inclui parâmetros e indicadores, campos entre aspas e neutralização de prefixos interpretáveis como fórmulas. A cópia para área de transferência contém somente as dezenas. Classes derivam do snapshot consistente SQLite; repetidas compara com o último concurso efetivo da janela selecionada, salvo a opção de 9 repetidas com referência explícita (último da base ou concurso escolhido).
 
 ## Coincidência Histórica — Algoritmo v2
 
@@ -132,7 +132,7 @@ Referência uniforme hipergeométrica: P(K=k)=C(15,k)·C(10,15−k)/C(25,15), k=
 
 ## Datas — Migração 1 → 2
 
-Migração em `Storage::open`: cria tabelas quando necessário; para user_version 1, adiciona `results.draw_date TEXT` nullable, preservando concurso/dezenas; atualiza user_version para 2 no mesmo commit. Data civil normalizada ISO, sem conversão de fuso. Campo null representa registro legado/arquivo sem data; não se inventam datas.
+Migração em `Storage::open`: cria tabelas quando necessário; para user_version 1, adiciona `results.draw_date TEXT` nullable, preservando concurso/dezenas; atualiza user_version para 3 no mesmo commit. Data civil normalizada ISO, sem conversão de fuso. Campo null representa registro legado/arquivo sem data; não se inventam datas.
 
 XLSX reconhece Data Sorteio, Data do Sorteio ou Data. Aceita texto DD/MM/AAAA, ISO YYYY-MM-DD e célula ExcelDateTime (incluindo calendário 1904 tratado pelo Calamine); valida calendário gregoriano/ano 1900..2100. Campo presente inválido/vazio rejeita a linha. JSON oficial lê dataApuracao. Arquivo sem coluna mantém compatibilidade com data null.
 
@@ -177,3 +177,27 @@ Os painéis reutilizam analysis-grid (duas colunas >1200px, empilhados abaixo), 
 `LotterySlip.tsx` envolve as grades existentes de Results, frequência e IndicatorBoard. Renderiza cabeçalho visual com trevo SVG de quatro pétalas, wordmark em fonte de sistema itálica e faixa de marcas decorativas; conteúdo decorativo fica aria-hidden. Preserva os elementos/handlers/rótulos acessíveis das 25 dezenas e a ordenação original.
 
 `lottery-slip.css` é importado após os estilos anteriores e limita as cores ao namespace .lottery-slip, com tokens OKLCH para magenta, tinta, papel e fundo amarelo-claro. Seleções e classes Q/N/F mantêm texto e sinais de estado, com ajustes de contraste/foco para a superfície clara. Wrappers recebem posicionamento equivalente às grades nas composições responsivas existentes. Não usa imagem remota, fontes externas, biblioteca nova ou API adicional.
+
+
+## Reinício da Configuração de Geração
+
+Alterar o texto, selecionar um exemplo ou modificar a semente limpa a revisão, os jogos, a paginação e as mensagens anteriores. É necessário interpretar e confirmar novamente. A interface deixa de consultar a execução antiga até iniciar uma nova geração; os dados históricos no SQLite não são alterados.
+
+
+Em Gerar Jogos, “Conferir Classes Congeladas” usa o azul dos títulos expansíveis. Ao expandir, a grade tem três linhas (Quentes, Neutras, Frias) e 26 colunas: tipo + posições 01 a 25. Somente a linha da classe contém a dezena destacada; demais células vazias. Espaço de 16 px após o título e rolagem horizontal local em telas estreitas.
+
+
+## Referência Explícita e Apostas — Esquema 3
+
+POST /api/generation/preview aceita nine_repeated (default false) e reference_contest opcional. Quando ativo, fixa bounds.repeated=9 e usa concurso informado ou maior chave do snapshot completo, independentemente da janela de frequência. Referência ausente e filtro textual conflitante são issues bloqueantes. Revisão registra concurso/dezenas, bounds e revisão; CSV já exporta esses dados. Simulações mantêm o contrato cronológico t−1, sem essa opção.
+
+GET /api/bets/next consulta configuração oficial e /api/lotofacil com HTTPS validado, lendo numeroConcursoProximo e dataProximoConcurso; retorna contest, draw_date ISO, latest_contest e source. Não estima datas nem assume número+1. POST /api/bets recebe contest, draw_date, games (1–10.000 arrays de 15 inteiros) e confirmed=true. Valida/canonicaliza as dezenas, reconsulta metadados oficiais, rejeita alvo/data obsoletos e concurso já presente nos resultados locais. Grava em transação com UNIQUE(contest,mask), sem sobrescrever duplicatas. Requer cabeçalho local existente. Não aceita nem usa dados financeiros.
+
+GET /api/bets?page=0&contest= opcional: 30 registros, total, ordem por concurso/registro/id. Cada registro retorna números, data prevista, created_at UTC, hits nullable, checked_at UTC, actual_date e matched. Dados saem de snapshot transacional. Interface converte timestamps para America/Sao_Paulo, preservando datas civis.
+
+Migração transacional para esquema 3 adiciona bets e índice por concurso; mantém resultados e importações. Bets contém id, contest, draw_date, created_at, numbers JSON canônico, mask de 25 bits, source oficial, hits e checked_at. Máscara/números são validados pelo domínio antes da gravação. Em Storage::apply, bets::settle calcula popcount(bet_mask & result_mask) de pendentes com resultado local e atualiza os acertos antes do commit da importação. Resultados, acertos, revisão e log são atômicos. Report.bets_checked tem default 0 para logs antigos; reimportação não repontua registros conferidos. Divergências de importação continuam preservando o resultado existente.
+
+
+### Referência Variável ou Fixa com 8–10 Dezenas
+
+Preview aceita reference_count=8|9|10 (null desativa) e repeat_mode=variable|fixed. Mantida compatibilidade de nine_repeated=true como count9. Se count explícito existir, tem precedência. ReferenceSelection registra count/mode/fixed no snapshot. Conflito com bound textual diferente é bloqueante. Variable só aplica bound exato e mantém seleção por jogo. Fixed considera fixas que pertencem à referência como obrigatórias, remove excluídas do pool, escolhe o restante por unranking a partir de hash da semente + reference-fixed-v1 + concurso + quantidade, adiciona escolhidas às fixas e restantes da referência às excluídas. O gerador existente então varia somente o complemento externo; demais filtros/histórico continuam ativos. Escolha não otimiza indicadores nem assegura viabilidade conjunta; validações individuais e resultado parcial continuam explícitos. CSV acrescenta modo e subconjunto automático; reprodução inclui regras congeladas/seed/reference. Não houve migração SQLite ou nova dependência. Simulações permanecem inalteradas, com referência t−1.

@@ -43,9 +43,7 @@ for (const width of [390, 768, 1440])
     expect(csv).toContain('Classes Congeladas');
     expect(csv).toContain('Histórico Comparado');
     expect(csv).toContain('max_historical_overlap');
-    await expect(
-      page.getByRole('columnheader', { name: 'Maior Coincidência Histórica' })
-    ).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'MCH', exact: true })).toBeVisible();
     expect(csv).toContain('teste-ui');
     expect(csv.split('\r\n')).toHaveLength(11);
     const axe = await new AxeBuilder({ page })
@@ -56,9 +54,21 @@ for (const width of [390, 768, 1440])
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
     ).toBeTruthy();
     await page.screenshot({ path: `.local/qa/generation-${width}.png` });
+    for (const change of ['seed', 'example']) {
+      if (change === 'seed') await page.getByLabel('Semente Opcional').fill('nova-semente');
+      else await page.getByRole('button', { name: 'Fibonacci e Soma', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Confira as Regras' })).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Jogos Gerados' })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Interpretar Texto', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Jogos Gerados' })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Confirmar Regras e Gerar' }).click();
+      await expect(page.getByRole('button', { name: 'Exportar CSV' })).toBeEnabled();
+    }
     await page.getByLabel('Descreva os Jogos').fill('Gere 10 jogos com magia');
     await expect(page.locator('.generation-examples button[aria-pressed="true"]')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Confira as Regras' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Jogos Gerados' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Exportar CSV' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Interpretar Texto', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Corrija Antes de Gerar' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Confirmar Regras e Gerar' })).toBeDisabled();

@@ -21,6 +21,7 @@ import {
 import { checkConnection, REVIEW_VERSION } from './api';
 import type { Connection } from './api';
 import { Results } from './Results';
+import { Bets } from './Bets';
 import { Analytics } from './Analytics';
 import { Combinations } from './Combinations';
 import { Generation } from './Generation';
@@ -69,7 +70,7 @@ function useConnection() {
 export function App() {
   const { connection, verify } = useConnection();
   const [page, setPage] = useState<
-    'results' | 'analytics' | 'combinations' | 'generation' | 'simulations' | 'validation'
+    'results' | 'analytics' | 'combinations' | 'generation' | 'simulations' | 'bets' | 'validation'
   >('results');
   const pageTitle =
     page === 'results'
@@ -82,7 +83,9 @@ export function App() {
             ? 'Gerar Jogos'
             : page === 'simulations'
               ? 'Simulações'
-              : 'Validar Esta Etapa';
+              : page === 'bets'
+                ? 'Minhas Apostas'
+                : 'Validar Esta Etapa';
   const [checked, setChecked] = useState<number[]>([]);
   const help = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -166,6 +169,14 @@ export function App() {
           </button>
           <p className="nav-heading second-heading">Acompanhamento</p>
           <button
+            className={`nav-item ${page === 'bets' ? 'is-current' : ''}`}
+            aria-current={page === 'bets' ? 'page' : undefined}
+            onClick={() => setPage('bets')}
+          >
+            <ClipboardCheck size={18} />
+            <span>Minhas Apostas</span>
+          </button>
+          <button
             className={`nav-item ${page === 'validation' ? 'is-current' : ''}`}
             aria-current={page === 'validation' ? 'page' : undefined}
             onClick={() => setPage('validation')}
@@ -224,7 +235,9 @@ export function App() {
                         ? 'Descreva, confira as regras e gere jogos reproduzíveis.'
                         : page === 'simulations'
                           ? 'Compare regras com uma referência aleatória, usando apenas o passado.'
-                          : 'Confira os dados e o funcionamento desta entrega.'}
+                          : page === 'bets'
+                            ? 'Acompanhe seus jogos apostados e confira os acertos.'
+                            : 'Confira os dados e o funcionamento desta entrega.'}
               </p>
             </div>
             <span className="phase-badge">Etapa 7 · Simulações</span>
@@ -269,6 +282,8 @@ export function App() {
             <Combinations connection={connection} />
           ) : page === 'generation' ? (
             <Generation connection={connection} />
+          ) : page === 'bets' ? (
+            <Bets connection={connection} />
           ) : page === 'simulations' ? (
             <Simulations connection={connection} />
           ) : (

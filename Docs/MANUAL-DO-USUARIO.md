@@ -190,3 +190,42 @@ Em telas estreitas, o volante aparece abaixo da tabela; selecionar um indicador 
 Todos os volantes agora têm acabamento inspirado no exemplo enviado: cabeçalho magenta, trevo vetorial, nome LOTOFÁCIL em itálico, marcas decorativas e área de números em amarelo-claro. A ordem e a grade 5 × 5 continuam iguais.
 
 Em Resultados e nas composições dos indicadores, as dezenas marcadas usam preenchimento magenta escuro, texto claro e negrito, sem sublinhado. No mapa de frequências, tons leves de dourado/azul/verde continuam diferenciando classes, com as letras Q/N/F e a legenda; a dezena selecionada recebe destaque magenta. A aparência não muda dados nem a interpretação da composição.
+
+
+## Reinício da Configuração de Geração
+
+Alterar o texto, selecionar um exemplo ou modificar a semente limpa a revisão, os jogos, a paginação e as mensagens anteriores. É necessário interpretar e confirmar novamente. A interface deixa de consultar a execução antiga até iniciar uma nova geração; os dados históricos no SQLite não são alterados.
+
+
+Em Gerar Jogos, “Conferir Classes Congeladas” usa o azul dos títulos expansíveis. Ao expandir, a grade tem três linhas (Quentes, Neutras, Frias) e 26 colunas: tipo + posições 01 a 25. Somente a linha da classe contém a dezena destacada; demais células vazias. Espaço de 16 px após o título e rolagem horizontal local em telas estreitas.
+
+
+Todos os títulos expansíveis (summary) seguem o azul de link, incluindo ajuda de Combinações, regras de Geração, configuração/distribuição/detalhes de Simulações e ocorrências de importação. A seta acompanha a mesma cor; teclado e foco preservados.
+
+
+A grade de classes congeladas tem contornos cinza em todas as células e dezenas centralizadas; os rótulos permanecem alinhados à esquerda.
+
+
+## Apostas e Conferência de Acertos
+
+1. Em Gerar Jogos, marque “Usar dezenas de um concurso de referência”, escolha 8, 9 ou 10 e o modo variável ou fixo automático. Escolha o último concurso da base local ou informe um concurso específico. Atualize Resultados antes se desejar usar o último resultado publicado pela Caixa. Na revisão, confira o concurso, suas 15 dezenas e a quantidade de Repetidas escolhida. O limite de coincidência com todo o histórico continua independente e pode tornar a configuração inviável. Textos com outra quantidade de repetidas geram conflito explícito.
+2. Gere os jogos. Marque na tabela somente os jogos que você realmente apostou; a caixa no cabeçalho seleciona todos os jogos da geração, inclusive outras páginas.
+3. Em “Registrar Apostas Realizadas”, consulte o próximo concurso na Caixa. Confira número e data prevista do sorteio, marque a confirmação de que já apostou esses jogos e use “Salvar Apostas no SQLite”. O sistema reconsulta a Caixa ao salvar; se número/data mudarem, consulte novamente. Falha de rede impede salvar sem inventar concurso/data.
+4. Abra “Minhas Apostas” para consultar jogos, concurso, data prevista, data efetiva do sorteio e data/hora do registro no horário de Brasília. Jogos aguardam o resultado; repetir o mesmo jogo/concurso não duplica o registro. Gerações não registradas continuam temporárias.
+5. Em Resultados, atualize e confirme a importação. A mesma transação confere as apostas pendentes de todos os concursos já presentes na base, incluindo concursos preenchidos por importação manual. O resumo informa quantas apostas foram conferidas. “Minhas Apostas” mostra o total de acertos e as dezenas acertadas. Apenas consultar ou descartar a revisão não altera os acertos.
+
+O registro é uma declaração pessoal, não uma compra nem confirmação de aposta na Caixa. A conferência considera jogos simples de 15 dezenas; não calcula valores de prêmio. Os jogos salvos permanecem após reiniciar o serviço e são incluídos no backup integral do SQLite. Não há edição/exclusão de apostas nesta etapa.
+
+
+### Quantidade e Composição da Referência
+
+A opção de referência aceita exatamente 8, 9 ou 10 dezenas do último concurso da base local ou de um concurso escolhido. As outras 7, 6 ou 5 dezenas vêm obrigatoriamente de fora desse concurso. “Variar por jogo” permite subconjuntos diferentes (podem repetir). “Escolher automaticamente e fixar em todos” escolhe um único subconjunto pela semente, respeitando fixas e exclusões do texto, e mantém esse subconjunto em todos os jogos. A revisão mostra as dezenas escolhidas; a escolha não recebe peso preditivo. Outros filtros continuam ativos e podem gerar incompatibilidade ou entrega parcial; alterar a semente permite outra escolha reproduzível, sem garantir que todas as sementes produzam subconjuntos diferentes. Não há seleção manual do subconjunto nesta etapa. Alterar quantidade/modo/referência invalida os passos anteriores. O modo fixo tem universo menor: sem outras restrições, no máximo 120/210/252 jogos para 8/9/10 dezenas, respectivamente.
+
+
+O exemplo “Referência Fixa” preenche 10 jogos/últimos 30 concursos e ativa 9 dezenas fixas automáticas do último concurso da base. Quantidade/modo/concurso podem ser alterados nos controles; a marcação do modelo é removida ao personalizar esses campos. Outros exemplos restauram referência desativada para não herdar regras do modelo fixo.
+
+
+Na tabela de Jogos Gerados, MCH significa Maior Coincidência Histórica; a legenda aparece abaixo da grade. A exportação CSV mantém o nome completo.
+
+
+Na tabela de Jogos Gerados, Rep/Ref = Repetidas da Referência; a legenda acompanha MCH abaixo da grade quando esse indicador estiver presente.

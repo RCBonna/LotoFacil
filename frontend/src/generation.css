@@ -84,3 +84,116 @@
 .generation-form .example-status {
   margin: 8px 0 20px;
 }
+
+.generation-classes summary {
+  color: var(--color-link);
+  cursor: pointer;
+  padding: 8px 0;
+}
+.generation-class-scroll {
+  margin-top: 16px;
+  overflow-x: auto;
+}
+.generation-class-scroll table {
+  width: 100%;
+  min-width: 860px;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.generation-class-scroll th,
+.generation-class-scroll td {
+  border: 1px solid var(--color-control-border);
+}
+.generation-class-scroll th {
+  width: 92px;
+  padding: 4px 8px;
+  text-align: left;
+  font-weight: 600;
+}
+.generation-class-scroll td {
+  text-align: center;
+  padding: 4px 2px;
+  height: 36px;
+}
+.generation-class-scroll .category-tag {
+  width: 100%;
+  padding: 6px 2px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.generation-reference {
+  margin: 20px 0;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+.generation-reference legend {
+  padding: 0 8px;
+  font-weight: 600;
+}
+.generation-reference p {
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+  margin-top: 12px;
+  max-width: 75ch;
+}
+.generation-reference .analysis-filters {
+  margin: 16px 0 0;
+}
+.bet-confirmation,
+.bet-selection {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bet-confirmation {
+  margin: 12px 0 16px;
+  font-size: 0.8125rem;
+}
+.bet-confirmation input,
+.bet-selection input {
+  flex-shrink: 0;
+  accent-color: var(--color-accent);
+  width: 16px;
+  height: 16px;
+}
+.bet-registration {
+  border-top: 1px solid var(--color-border);
+}
+.bet-registration h3 {
+  margin-bottom: 12px;
+}
+.bet-registration .bet-target,
+.bet-registration [role] {
+  margin-top: 16px;
+}
+.bet-registration > p:last-child {
+  margin-top: 16px;
+  color: var(--color-muted);
+}
+.bet-numbers {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.bet-numbers span {
+  padding: 4px;
+  border-radius: 4px;
+}
+.bet-numbers .is-hit {
+  background: var(--color-selected);
+  color: var(--color-link);
+  font-weight: 600;
+}
+
+.generation-reference .filter-field {
+  min-width: 0;
+  max-width: 100%;
+}
+.generation-reference select {
+  width: 100%;
+  max-width: 100%;
+}

@@ -96,6 +96,7 @@ export interface Report {
   rejected: number;
   conflicts: number;
   added: number;
+  bets_checked?: number;
   issues: { row: number | null; contest: number | null; message: string }[];
   issues_truncated: boolean;
 }

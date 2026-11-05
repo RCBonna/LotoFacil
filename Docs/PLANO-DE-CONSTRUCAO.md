@@ -78,3 +78,8 @@ Testes de domínio com exemplos calculáveis; integração com SQLite temporári
 Antes de cada nova entrega para auditoria, atualizar `VERSION` com `npm run version:audit`, no fuso America/Sao_Paulo, recompilar e reiniciar. O valor fixo exibido é `Versão: AAAA.MM.DD HH:MM`. Cabeçalho e rodapé ficam no viewport e a área central rola.
 
 Para cada etapa: data, versão/estado local, comandos executados, evidência, resultado esperado, resultado observado, erros, correção e aceite do usuário. Atualizar diário, manual, documentação técnica e instalação quando o comportamento mudar.
+
+
+## Extensão Autorizada — Apostas e Conferência
+
+Solicitada em 05/11/2026: referência de exatamente 9 dezenas (último da base/concurso escolhido), registro explícito dos jogos apostados para próximo concurso/data oficiais e conferência ao importar. Entrega única desse fluxo, antes de avançar à distribuição. Aceite conjunto: gerar e conferir referência; selecionar somente jogos apostados; consultar alvo oficial; salvar e repetir sem duplicar; reiniciar; importar resultado e conferir acertos manualmente.
