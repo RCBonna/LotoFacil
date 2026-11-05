@@ -121,3 +121,30 @@ Resultado final da entrega de datas: 30 testes Playwright aprovados, integraçã
 `board-selection.spec.ts` usa os resultados reais para conferir estado inicial sem marcação, clique na data da linha, correspondência exata das 15 dezenas, troca de concurso pelo teclado, aria-pressed, limpeza e remoção ao paginar. Axe e overflow em 390/768/1440 px, com screenshots. Não grava no SQLite.
 
 Resultado final: 33 cenários de interface aprovados nesta entrega (25 na regressão e oito reexecutados após reiniciar o backend). Seletores de status antigos passaram a apontar explicitamente ao painel de conexão, preservando a legenda viva do volante. Axe e seleção real aprovados em 390/768/1440 px. Versão 2026.10.28 07:54.
+
+## Simulações Retrospectivas
+
+Com o serviço pessoal parado: `python tests/reference_simulations.py`. Usa Python padrão e backend release em SQLite temporário, sem tocar no banco pessoal. Verifica:
+
+- Acertos e histogramas por interseção independente, regras e classes recalculadas sobre o passado.
+- Quantidade igual por alvo, jogos únicos e mesma sequência na repetição da semente.
+- Referência SplitMix64/rejection/unranking reproduzida em Python.
+- Mutação do alvo e de registros futuros sem alterar os jogos gerados para os alvos anteriores/atuais.
+- Possibilidade de 15 acertos quando o alvo ainda não ocorreu no passado (sem vazamento pelo veto histórico).
+- Entrega parcial com um único jogo possível, lacunas, predecessor ausente, revisão expirada, regras desconhecidas e cancelamento.
+
+Aprovado em 04/11/2026. Não foi necessário alterar a política Windows ou executar o harness Rust.
+
+`tests/simulations.spec.ts` usa o banco pessoal somente para leitura/simulação: três alvos, cinco jogos por grupo em cada um, revisão/execução, regras inválidas, exportação de resumo CSV e JSON com todos os jogos, cronologia, Axe e ausência de overflow em 390/768/1440 px. Suíte completa de 36 cenários aprovada nesta etapa; após ajustar os textos/checklist da validação, cenários específicos foram rechecados na versão final. Rustfmt/Clippy/TypeScript/builds/Prettier aprovados.
+
+O orçamento global de 30 s é imposto por relógio e pode mudar o último alvo concluído em máquinas diferentes; não foi necessário atingir 30 s nos cenários aprovados. A comparação usa somente alvos pareados já concluídos e registra processamento parcial.
+
+## Composição dos Indicadores
+
+`indicator-composition.spec.ts` confere as seis listas exatas em cada volante, independência entre resumo e distribuição, ausência de marcação para quatro indicadores sem grupo fixo, teclado, seleção, Axe e overflow em 390/768/1440 px. Usa análises reais sem gravação no histórico. Validação mantém a diferença entre conjunto possível de um indicador e dezenas sorteadas de um concurso.
+
+Resultado final: suíte com 39 testes de interface aprovada, com três novos cenários de composição nas resoluções 390/768/1440 px. Axe sem violações nas regras testadas e conferência visual dos dois painéis. Versão 2026.11.04 20:46, serviço recompilado/reiniciado; não houve alteração de cálculo/API/SQLite nesta atualização.
+
+## Aparência dos Volantes
+
+Entrega 2026.11.04 21:23: 39 testes Playwright existentes aprovados após a superfície LotterySlip, com contraste/Axe, teclado, seleção, ordem/contagem das dezenas e overflow em 390/768/1440 px. Capturas específicas conferidas para cabeçalho, trevo, fundo amarelo-claro, seleções magenta e categorias Q/N/F. Build/TypeScript/Prettier aprovados; API/cálculos/SQLite não alterados.

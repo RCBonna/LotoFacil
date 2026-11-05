@@ -43,3 +43,13 @@ A revisão da geração também mostra o teto de coincidência histórica e o in
 Os modelos de geração têm nomes descritivos e seleção com aria-pressed, destaque e marca; editar o texto remove a seleção. A análise de repetição entre concursos ocupa seção própria antes das frequências, com tabela numérica, amostra de pares e explicação de lacunas/referência teórica. Reutilizados tokens, controles e tratamento responsivo existentes.
 
 Resultados acrescenta Data do Sorteio como coluna compacta alinhada à direita. Última importação fica em linha discreta abaixo das ações. A revisão de até 10 novos concursos usa tabela focável para data/dezenas, com rolagem horizontal local. Nenhum modal novo; confirmação continua explícita e cabeçalho/rodapé fixos.
+
+## Tela de Simulações
+
+Fluxo: regras e intervalo alvo → revisão da configuração → execução → comparação de acertos e conferência por alvo. Reutiliza tema, controles e tabelas compactas existentes. Destaque para 11–15 acertos, com distribuição completa expansível; denominadores de jogos e estados parciais explícitos. Metadados/classes/sementes por alvo em detalhes, exportações CSV/JSON. Tabelas horizontais são regiões focáveis, sem deslocar header/footer. Não mistura frequência histórica com probabilidade de premiação e não oferece ajuste automático de filtros com base nos alvos.
+
+Indicadores por Concurso e Distribuição dos Indicadores têm volantes independentes ao lado, seguindo a composição do mapa existente. Seleção por linha/botão e pelo seletor, respectivamente. Conjuntos fixos recebem destaque; indicadores dependentes de concurso permanecem neutros com explicação. A composição mostra o universo do indicador, sem representar médias ou resultados inventados; mesma grade, paleta e padrão responsivo.
+
+Volantes usam uma superfície própria inspirada na imagem fornecida: papel branco, cabeçalho magenta, trevo de quatro pétalas e wordmark itálico, faixa de marcas e área amarelo-claro. A paleta especial fica restrita aos volantes; a aplicação mantém seu tema escuro. Grade/ordem dos números preservadas. Seleções magenta e Q/N/F legíveis mantêm os sinais de estado; elementos decorativos não entram na navegação acessível. Componente compartilhado garante a mesma identidade nos quatro painéis.
+
+Números selecionados dos volantes usam preenchimento magenta e negrito, sem sublinhado, conforme ajuste solicitado pelo usuário. Links/botões de seleção nas tabelas mantêm sua indicação interativa.

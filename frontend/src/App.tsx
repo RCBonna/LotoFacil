@@ -24,15 +24,15 @@ import { Results } from './Results';
 import { Analytics } from './Analytics';
 import { Combinations } from './Combinations';
 import { Generation } from './Generation';
+import { Simulations } from './Simulations';
 
-const futureSections = [{ label: 'Simulações', stage: 7, icon: FlaskConical }];
 const validationItems = [
   'Cabeçalho e rodapé permanecem visíveis enquanto o conteúdo central rola.',
   'A versão no rodapé identifica esta entrega para auditoria.',
-  'As janelas completo, últimos 30, quantidade e intervalo exibem a amostra efetiva.',
-  'O comparativo usa a janela e o histórico na mesma revisão dos dados.',
-  'Pares, primos, moldura, Fibonacci e soma conferem com um concurso conhecido.',
-  'Atrasos e repetições sem dados suficientes ficam não aferidos.',
+  'Cada alvo usa treinamento que termina antes do concurso avaliado.',
+  'Estratégia e referência aleatória têm a mesma quantidade de jogos em cada alvo.',
+  'O JSON registra regras, sementes, classes, jogos e acertos para conferência.',
+  'Alvos ausentes, ignorados e entregas parciais têm quantidades e motivos explícitos.',
 ];
 
 function useConnection() {
@@ -69,7 +69,7 @@ function useConnection() {
 export function App() {
   const { connection, verify } = useConnection();
   const [page, setPage] = useState<
-    'results' | 'analytics' | 'combinations' | 'generation' | 'validation'
+    'results' | 'analytics' | 'combinations' | 'generation' | 'simulations' | 'validation'
   >('results');
   const pageTitle =
     page === 'results'
@@ -80,7 +80,9 @@ export function App() {
           ? 'Combinações'
           : page === 'generation'
             ? 'Gerar Jogos'
-            : 'Validar Esta Etapa';
+            : page === 'simulations'
+              ? 'Simulações'
+              : 'Validar Esta Etapa';
   const [checked, setChecked] = useState<number[]>([]);
   const help = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -154,13 +156,14 @@ export function App() {
             <Sparkles size={18} />
             <span>Gerar Jogos</span>
           </button>
-          {futureSections.map(({ label, stage, icon: Icon }) => (
-            <div className="nav-item future-item" key={label}>
-              <Icon size={18} />
-              <span>{label}</span>
-              <span className="stage-label">Etapa {stage}</span>
-            </div>
-          ))}
+          <button
+            className={`nav-item ${page === 'simulations' ? 'is-current' : ''}`}
+            aria-current={page === 'simulations' ? 'page' : undefined}
+            onClick={() => setPage('simulations')}
+          >
+            <FlaskConical size={18} />
+            <span>Simulações</span>
+          </button>
           <p className="nav-heading second-heading">Acompanhamento</p>
           <button
             className={`nav-item ${page === 'validation' ? 'is-current' : ''}`}
@@ -219,10 +222,12 @@ export function App() {
                       ? 'Investigue grupos de dezenas presentes nos mesmos concursos.'
                       : page === 'generation'
                         ? 'Descreva, confira as regras e gere jogos reproduzíveis.'
-                        : 'Confira os dados e o funcionamento desta entrega.'}
+                        : page === 'simulations'
+                          ? 'Compare regras com uma referência aleatória, usando apenas o passado.'
+                          : 'Confira os dados e o funcionamento desta entrega.'}
               </p>
             </div>
-            <span className="phase-badge">Etapa 6 · Geração</span>
+            <span className="phase-badge">Etapa 7 · Simulações</span>
           </div>
           <section
             className={`connection-strip ${connection.state}`}
@@ -264,6 +269,8 @@ export function App() {
             <Combinations connection={connection} />
           ) : page === 'generation' ? (
             <Generation connection={connection} />
+          ) : page === 'simulations' ? (
+            <Simulations connection={connection} />
           ) : (
             <section className="validation-panel" aria-labelledby="validation-heading">
               <div className="panel-heading">
@@ -304,12 +311,12 @@ export function App() {
                 </button>
               </div>
               <div className="validation-instructions">
-                <h3>Validar a Geração de Jogos</h3>
+                <h3>Validar a Simulação</h3>
                 <p>
-                  Em Análises, selecione um intervalo de um único concurso e confira as contagens
-                  com as dezenas do histórico. Em Combinações, consulte um grupo desse concurso: a
-                  contagem deve ser 1. Em Gerar Jogos, confira as regras antes de confirmar,
-                  verifique os indicadores e exporte o CSV.
+                  Em Simulações, avalie primeiro três concursos com poucos jogos. Confira nos
+                  detalhes que o último treino é anterior a cada alvo, compare as quantidades dos
+                  grupos e exporte o JSON. Repita com a mesma semente e confira os mesmos jogos e
+                  acertos.
                 </p>
                 <p>
                   Para conferir a recuperação de falhas, execute frontend e backend separados

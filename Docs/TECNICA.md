@@ -147,3 +147,33 @@ Atualização com legado sem datas usa uma leitura XLSX completa para enriquecim
 `Results.tsx` mantém Draw selecionado apenas no estado React. Clique na linha ou no botão semântico do concurso chama selectDraw; Enter/Espaço usam ativação nativa do botão. Botão com aria-pressed e linha destacada; volante é uma imagem acessível com descrição completa das dezenas e legenda dinâmica. Não são 25 controles de aposta.
 
 Cada consulta de resultados limpa seleção antes de carregar (página, filtro, revisão ou reconexão). Limpar Volante zera o estado. Em largura até 1100 px, scrollIntoView leva ao painel após selecionar; acima disso o aside é sticky dentro da área central, mantendo cabeçalho/rodapé fixos. Sem endpoint, alteração de schema ou gravação.
+
+## Simulações — Contratos e Cronologia
+
+`backend/src/simulations.rs` mantém um review/run em memória com snapshot consistente do SQLite. Nenhum schema/registro histórico é alterado. `POST /api/simulations/preview` recebe `{text,from,to,seed?}`; valida o parser compartilhado, intervalo de no máximo 100 IDs, até 1.000 jogos por alvo e treino fixo anterior ao primeiro alvo. Retorna id, rules, training WindowQuery, revisão, sementes, algoritmos, quantidade de alvos existentes/ausentes e issues; o BTreeMap congelado não é serializado. Não usa acertos futuros para validar regras.
+
+`POST /api/simulations` recebe `{id}`, confere review atual sem issues e revisão ainda vigente, bloqueia concorrência e executa em spawn_blocking. `GET /api/simulations` retorna null ou run com status/progresso, contadores de alvos comparados/ignorados, total de jogos por grupo, histogramas [0..15] e metadados/estatísticas por alvo. `POST /api/simulations/cancel` sinaliza AtomicBool. `GET /api/simulations/export` retorna o run terminal com campo games por alvo, incluindo tickets `{numbers,hits}` de estratégia/baseline; bloqueia durante execução. Todas as mutações usam o cabeçalho local existente.
+
+Algoritmo `walk-forward-v1`: para cada alvo t, extrai exclusivamente history.range(..t). Só esse prefixo entra em `generation::backtest_games`, que ainda rejeita chaves >=t. Geração reutiliza parser, indicadores e filtros da geração avulsa, com permutação afim/unranking; classes vêm de analytics sobre o prefixo e janela escolhida. Teto de coincidência usa todo o prefixo, excluindo o próprio alvo e futuros. Referência de repetidas é t−1; se faltar e houver filtro, retorna alvo ignorado. Dados reais do alvo entram apenas depois da geração, na interseção para pontuar.
+
+A estratégia usa até min(C(disponíveis,15−fixas),100.000) candidatos por alvo, sem repetição. Raiz da semente recebe sufixos `|target:t|strategy` e `|target:t|baseline`, separados por domínio e independentes dos resultados. Trial registra janela/classes/referência, tamanho do histórico anterior, candidatos, universo e motivo; não duplica jogos na resposta comum.
+
+Referência `splitmix64-rejection-unrank-v1`: FNV-1a 64 da semente inicializa SplitMix64; amostra ranks no universo C(25,15) por rejection sampling (sem viés de módulo), rejeitando ranks repetidos, e decodifica por unranking lexicográfico. Sem filtros de estratégia, fixas/excluídas ou veto histórico. A quantidade é exatamente a obtida pela estratégia no mesmo alvo. É uma amostra pseudoaleatória reproduzível sem reposição por alvo, diferente da travessia afim usada pela estratégia.
+
+Run é pareado por alvo: só publica a linha após gerar e pontuar ambos os grupos. Cancelamento/30s globais descartam o alvo incompleto e mantêm os concluídos. Alvos com quantidade reduzida e lacunas ficam explícitos; histogramas e denominadores usam somente jogos efetivamente pontuados. A memória é limitada a 100 alvos × 1.000 tickets × 2 grupos, além do snapshot/metadados; a resposta comum omite tickets e a exportação os acrescenta. Novo run/reinício substitui o resultado; sem persistência de simulações nesta etapa.
+
+Frontend `Simulations.tsx`/simulations.css reaproveita formulários, superfícies e tabelas. Revisão explícita é invalidada ao editar; exporta resumo CSV com proteção contra fórmula e JSON de auditoria. A interface distingue parcial/cancelado, alvos ausentes/ignorados, população de treino e quantidade pareada. Paginação de 30 alvos com Início/Fim. Não calcula retorno financeiro, significância ou otimização automática.
+
+## Volantes de Composição dos Indicadores
+
+`IndicatorBoard.tsx` é uma referência visual 5×5 para os conjuntos fixos: evens, odds, primes, frame, core e fibonacci. Valores são derivados do universo 1..25 (primos/Fibonacci definidos explicitamente), sem acesso ou escrita de dados. Soma/sequências/pares consecutivos/repetição retornam null: nenhuma marcação e explicação, sem inventar um conjunto a partir de médias/histogramas.
+
+`Analytics.tsx` mantém compositionKey separado de metricKey. O primeiro seleciona linha/botão na tabela de indicadores; o segundo continua controlando a distribuição e agora também seu volante. Cada painel tem id próprio e imagem acessível com números marcados, rótulo/contagem e aviso de composição fixa. Botões de linha usam aria-pressed/aria-controls; clique na linha e ativação nativa por teclado selecionam o mesmo indicador.
+
+Os painéis reutilizam analysis-grid (duas colunas >1200px, empilhados abaixo), com aside sticky somente em desktop e rolagem até o volante em telas menores. Selecionados usam preenchimento e peso; os números não têm sublinhado. Nenhuma mudança de API, estatística, geração ou SQLite.
+
+## Superfície Compartilhada dos Volantes
+
+`LotterySlip.tsx` envolve as grades existentes de Results, frequência e IndicatorBoard. Renderiza cabeçalho visual com trevo SVG de quatro pétalas, wordmark em fonte de sistema itálica e faixa de marcas decorativas; conteúdo decorativo fica aria-hidden. Preserva os elementos/handlers/rótulos acessíveis das 25 dezenas e a ordenação original.
+
+`lottery-slip.css` é importado após os estilos anteriores e limita as cores ao namespace .lottery-slip, com tokens OKLCH para magenta, tinta, papel e fundo amarelo-claro. Seleções e classes Q/N/F mantêm texto e sinais de estado, com ajustes de contraste/foco para a superfície clara. Wrappers recebem posicionamento equivalente às grades nas composições responsivas existentes. Não usa imagem remota, fontes externas, biblioteca nova ou API adicional.

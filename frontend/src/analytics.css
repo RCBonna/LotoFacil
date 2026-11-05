@@ -418,3 +418,57 @@
   margin-top: 8px;
   color: var(--color-muted);
 }
+
+.indicator-board {
+  min-width: 0;
+  max-width: 264px;
+  padding-top: 8px;
+}
+.indicator-board h2 {
+  font-size: 0.875rem;
+}
+.indicator-board-selection {
+  margin: 8px 0 16px;
+  font-size: 0.75rem;
+  color: var(--color-muted);
+}
+.indicator-board-selection strong {
+  color: var(--color-text);
+  font-weight: 600;
+}
+.indicator-number-grid span.is-indicator-number {
+  background: var(--color-primary);
+  border-color: var(--color-link);
+  color: var(--color-white);
+  font-weight: 700;
+  text-decoration: none;
+}
+.indicator-board-note {
+  font-size: 0.6875rem;
+  color: var(--color-muted);
+  margin-top: 16px;
+}
+.metric-select {
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--color-link);
+  text-align: left;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.metric-select[aria-pressed='true'] {
+  color: var(--color-white);
+  font-weight: 600;
+}
+.indicator-layout .analysis-table tbody tr:has(.metric-select) {
+  cursor: pointer;
+}
+@media (min-width: 1201px) {
+  .indicator-board {
+    position: sticky;
+    top: 16px;
+  }
+}

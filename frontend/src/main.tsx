@@ -13,3 +13,7 @@ createRoot(document.getElementById('root')!).render(
 import './combinations.css';
 
 import './generation.css';
+
+import './simulations.css';
+
+import './lottery-slip.css';

@@ -50,3 +50,7 @@ Gerar Jogos interpreta texto localmente, apresenta regras para confirmação e p
 Novas gerações bloqueiam jogos já sorteados no histórico local. O texto permite limitar coincidência a 10–14 dezenas contra qualquer concurso do histórico completo; o Exemplo 4 combina esse limite com pares/ímpares/primos. A regra e o maior valor observado por jogo aparecem na revisão/tabela/CSV.
 
 Resultados inclui data do sorteio no SQLite e na tabela. Atualizações com até 10 concursos novos mostram data e dezenas antes da confirmação; a página informa última importação confirmada em horário de Brasília. Esquema 2 com migração automática; consulte Instalação antes de voltar a versões antigas.
+
+## Simulações Disponíveis
+
+Etapa 7: experimentos retrospectivos com regras congeladas, treinamento somente em concursos anteriores a cada alvo e referência pseudoaleatória sem filtros com igual número de jogos. Revisão, progresso, cancelamento, distribuição de acertos e exportação CSV/JSON. Consulte o manual para limites e metodologia e `tests/reference_simulations.py` para conferência independente em banco isolado.

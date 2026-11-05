@@ -225,3 +225,45 @@
 - Usuário solicitou commit e push das entregas acumuladas: combinações, geração/regras históricas, paginação, repetição entre concursos, datas/importação e seleção no volante.
 - Conferência atual: TypeScript e Prettier aprovados; branch main alinhada ao origin/main antes da publicação. Testes funcionais anteriores estão registrados acima, sem alegar nova execução nesta publicação.
 - Banco SQLite, backups, XLSX, credenciais e artefatos locais permanecem ignorados. Versão funcional preservada (2026.10.28 07:54); nenhuma mudança de código nesta etapa de publicação.
+
+## 04/11/2026 — Etapa 7: Simulações Retrospectivas
+
+- Usuário autorizou a primeira entrega de teste retrospectivo com referência aleatória.
+- Implementados revisão de regras/intervalo/semente, execução cronológica, progresso/cancelamento, quantidades pareadas por alvo, distribuição 0..15 com destaque 11..15, média/melhor por alvo, metadados de treino/classes e exportações resumo CSV/experimento JSON.
+- Estratégia recebe somente prefixo de concursos anteriores; classes e teto histórico congelados por alvo, com repetidas usando alvo−1 e ignorando quando o predecessor necessário não está disponível. Alvos ausentes, sem treino ou com quantidade parcial são explícitos.
+- Aleatório separado: SplitMix64 com rejection sampling de ranks e unranking, sem filtros e sem duplicatas por alvo. Mesma quantidade efetiva da estratégia, sementes derivadas por alvo/grupo. Sem uso do resultado para escolher jogos ou ajustar filtros.
+- Limites: 100 alvos no intervalo, 1.000 jogos/alvo, 100.000 candidatos/alvo e 30 s globais. Cancelar/tempo descarta alvo incompleto; resultados pareados concluídos permanecem. Sem persistência de simulações ou alteração do histórico oficial.
+- Conferência independente em SQLite temporário aprovada: histogramas/acertos, regras, classes, tamanho dos grupos, reprodução de jogos, amostragem aleatória recalculada em Python, lacunas/predecessor, parcial, revisão antiga, regras inválidas e cancelamento. Alteração do alvo/futuro não mudou os jogos gerados; pontuação de 15 acertos foi possível sem veto indevido pelo próprio alvo.
+- Validação: 36 testes Playwright aprovados, incluindo Simulações real/CSV/JSON/Axe em 390/768/1440 px; TypeScript/builds, Rustfmt, Clippy --all-targets com -D warnings e Prettier aprovados. Screenshots inspecionados. Execução do harness unitário Rust não foi validada nesta etapa; mantém-se a limitação Windows registrada anteriormente.
+- Correções: helper de edição com const reatribuído impediu inicialmente derivação Serialize da janela; corrigido. Roteiro de validação conjunta atualizado para os critérios de simulação.
+- Base observada nesta sessão: 3.820 concursos, revisão 5, datas completas, sem lacunas (atualização anterior do usuário). Nenhuma importação feita nesta implementação.
+- Versão final: 2026.11.04 20:11; recompilação/reinício e rechecagem da tela após ajuste do roteiro. Etapa 8 aguarda validação conjunta. Sem commit/push.
+- Rechecagem final aprovada: três cenários de Simulações e roteiro de validação (4 testes), na versão 20:11; saúde local e git diff --check conferidos. Serviço permanece no ar.
+
+## 04/11/2026 — Composição dos Indicadores no Volante
+
+- Usuário pediu a referência do mapa de frequências aplicada aos quadros Indicadores por Concurso e Distribuição dos Indicadores, quando houver composição possível.
+- Adicionados dois volantes independentes: clique/teclado na linha do resumo e seletor da distribuição. Grupos fixos Pares/Ímpares/Primos/Moldura/Miolo/Fibonacci; linha selecionada destacada e contagem/definição no painel.
+- Soma, sequências, pares consecutivos e repetição ficam sem marcação com explicação de dependência de concurso. Não transformar médias ou bins em sorteios fictícios. Mapa de Frequências preservado.
+- Mesmo layout de duas colunas no desktop e empilhamento responsivo; painéis acompanham rolagem e seleção leva ao painel em telas estreitas. Sem modificação de backend/SQLite além da versão incorporada.
+- TypeScript/build frontend aprovados. Versão: 2026.11.04 20:46. Testes das seis composições, independência entre quadros, casos não representáveis, teclado e Axe em três resoluções preparados; resultados abaixo. Sem commit/push.
+- Validação final: 39 testes Playwright aprovados, incluindo grupos exatos nos dois painéis, seleções independentes, quatro casos não representáveis, teclado, Axe e overflow em 390/768/1440 px. Screenshots dos painéis inspecionados; TypeScript/builds, Prettier e git diff --check aprovados. Serviço ativo na versão 2026.11.04 20:46.
+
+## 04/11/2026 — Visual dos Volantes Inspirado no Modelo
+
+- Usuário pediu cores, imagens e cabeçalho similares ao volante enviado, preservando o layout dos números.
+- Criada superfície compartilhada LotterySlip: cabeçalho magenta, trevo vetorial de quatro pétalas, wordmark branco itálico, marcas decorativas e fundo amarelo-claro. Aplicada a Resultados, Mapa de Frequências e aos dois volantes de indicadores, mantendo ordem/grade 5×5 e interações.
+- Seleções em magenta escuro com texto claro; Q/N/F e distinção semântica das frequências preservadas com tints claros. Foco ajustado para a superfície clara e wrappers posicionados conforme as grades responsivas anteriores.
+- TypeScript/build frontend aprovados. Sem imagem/fontes externas, pacotes novos, alteração de API ou SQLite. Versão: 2026.11.04 21:23. Validação de contraste, comportamento e capturas visuais em andamento; resultados abaixo. Sem commit/push.
+- Validação final: suíte completa com 39 testes Playwright aprovada, incluindo Axe em 390/768/1440 px, seleção/teclado e conjuntos exatos. Cabeçalhos/trevo/cores conferidos em capturas de Resultados, Frequências e Indicadores. Grade e interações preservadas; Prettier e git diff --check aprovados. Serviço ativo na versão 2026.11.04 21:23.
+
+## 04/11/2026 — Remoção do Sublinhado dos Volantes
+
+- A pedido do usuário, removido sublinhado das dezenas marcadas nos volantes de Resultados e composição dos indicadores; destaque por preenchimento e negrito preservado. Conferido também o mapa de frequências e a distribuição.
+- Build/TypeScript aprovados; serviço recompilado/reiniciado, versão 2026.11.04 21:31. Verificação real no navegador confirmou textDecorationLine=none nos quatro painéis. Sem novo teste de suíte para ajuste cosmético; nenhum dado alterado. Manual/técnica atualizados, sem commit/push.
+
+## 04/11/2026 — Publicação das Simulações e Volantes
+
+- Usuário autorizou commit e push das alterações acumuladas desde afdd9df: simulações retrospectivas, volantes de composição e aparência inspirada no modelo, incluindo remoção do sublinhado.
+- Conferência pré-publicação: TypeScript e Prettier aprovados; main alinhada ao remoto. Validações funcionais anteriores e limitações estão registradas acima; não foram repetidas nesta publicação. Versão funcional preservada: 2026.11.04 21:31.
+- SQLite, backups, planilhas e artefatos locais permanecem fora da publicação.

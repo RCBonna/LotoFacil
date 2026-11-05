@@ -1,8 +1,10 @@
+import { LotterySlip } from './LotterySlip';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ArrowRight, ChartNoAxesCombined, Info, ListFilter, RefreshCw } from 'lucide-react';
 import { request } from './api';
 import { Repetition } from './Repetition';
+import { IndicatorBoard } from './IndicatorBoard';
 import type { Analysis, Connection, Metric } from './api';
 
 const labels: Record<string, string> = {
@@ -45,6 +47,7 @@ export function Analytics({
   const [selectedNumber, setSelectedNumber] = useState(1);
   const [sort, setSort] = useState('number');
   const [metricKey, setMetricKey] = useState('evens');
+  const [compositionKey, setCompositionKey] = useState('evens');
   const online = connection.state === 'online';
 
   useEffect(() => {
@@ -78,6 +81,17 @@ export function Analytics({
       clearTimeout(timeout);
     };
   }, [online, connection.summary?.revision, query, refresh]);
+
+  function showComposition(key: string, distribution = false) {
+    if (distribution) setMetricKey(key);
+    else setCompositionKey(key);
+    if (window.matchMedia('(max-width: 1200px)').matches)
+      requestAnimationFrame(() =>
+        document
+          .getElementById(distribution ? 'distribution-composition' : 'metrics-composition')
+          ?.scrollIntoView({ block: 'nearest' })
+      );
+  }
 
   function apply(event: FormEvent) {
     event.preventDefault();
@@ -331,20 +345,22 @@ export function Analytics({
             <aside className="frequency-aside" aria-labelledby="heatmap-heading">
               <h2 id="heatmap-heading">Mapa de Frequências</h2>
               <p>Selecione uma dezena para conferir seus dados.</p>
-              <div className="frequency-map" aria-label="Dezenas classificadas por frequência">
-                {analysis.frequencies.map((f) => (
-                  <button
-                    key={f.number}
-                    className={`heat-cell ${f.category} ${selectedNumber === f.number ? 'is-selected' : ''}`}
-                    aria-pressed={selectedNumber === f.number}
-                    aria-label={`Dezena ${digits(f.number)}, ${f.category ? classes[f.category] : ''}, ${f.count} ocorrências`}
-                    onClick={() => setSelectedNumber(f.number)}
-                  >
-                    <span>{digits(f.number)}</span>
-                    <small>{f.category ? classes[f.category][0] : ''}</small>
-                  </button>
-                ))}
-              </div>
+              <LotterySlip className="frequency-slip">
+                <div className="frequency-map" aria-label="Dezenas classificadas por frequência">
+                  {analysis.frequencies.map((f) => (
+                    <button
+                      key={f.number}
+                      className={`heat-cell ${f.category} ${selectedNumber === f.number ? 'is-selected' : ''}`}
+                      aria-pressed={selectedNumber === f.number}
+                      aria-label={`Dezena ${digits(f.number)}, ${f.category ? classes[f.category] : ''}, ${f.count} ocorrências`}
+                      onClick={() => setSelectedNumber(f.number)}
+                    >
+                      <span>{digits(f.number)}</span>
+                      <small>{f.category ? classes[f.category][0] : ''}</small>
+                    </button>
+                  ))}
+                </div>
+              </LotterySlip>
               <div className="map-legend">
                 <span>Q · Quente</span>
                 <span>N · Neutra</span>
@@ -384,125 +400,160 @@ export function Analytics({
             </aside>
           </div>
 
-          <section className="analysis-section spaced-section" aria-labelledby="metrics-heading">
-            <div className="analysis-section-heading">
-              <div>
-                <h2 id="metrics-heading">Indicadores por Concurso</h2>
-                <p>Comparação entre a janela selecionada e o histórico completo.</p>
+          <div className="analysis-grid spaced-section indicator-layout">
+            <section className="analysis-section" aria-labelledby="metrics-heading">
+              <div className="analysis-section-heading">
+                <div>
+                  <h2 id="metrics-heading">Indicadores por Concurso</h2>
+                  <p>Comparação entre a janela selecionada e o histórico completo.</p>
+                </div>
               </div>
-            </div>
-            <div
-              className="analysis-table-wrap"
-              tabIndex={0}
-              aria-label="Comparativo de indicadores"
-            >
-              <table className="analysis-table">
-                <thead>
-                  <tr>
-                    <th scope="col" className="text-cell">
-                      Indicador
-                    </th>
-                    <th scope="col">Média da Janela</th>
-                    <th scope="col">Média Geral</th>
-                    <th scope="col">Mín.–Máx.</th>
-                    <th scope="col">Mais Comum</th>
-                    <th scope="col">Amostra Válida</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {analysis.selected.metrics.map((metric) => (
-                    <tr key={metric.key}>
-                      <th scope="row" className="text-cell">
-                        {labels[metric.key]}
+              <div
+                className="analysis-table-wrap"
+                tabIndex={0}
+                aria-label="Comparativo de indicadores"
+              >
+                <table className="analysis-table">
+                  <thead>
+                    <tr>
+                      <th scope="col" className="text-cell">
+                        Indicador
                       </th>
-                      <td>{decimal(metric.mean)}</td>
-                      <td>
-                        {decimal(
-                          analysis.historical.metrics.find((m) => m.key === metric.key)?.mean
-                        )}
-                      </td>
-                      <td>
-                        {metric.min ?? '—'}–{metric.max ?? '—'}
-                      </td>
-                      <td>{modes(metric)}</td>
-                      <td>{integer(metric.samples)}</td>
+                      <th scope="col">Média da Janela</th>
+                      <th scope="col">Média Geral</th>
+                      <th scope="col">Mín.–Máx.</th>
+                      <th scope="col">Mais Comum</th>
+                      <th scope="col">Amostra Válida</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="analysis-footnote">
-              Repetição usa somente o concurso imediatamente anterior, mesmo se ele estiver fora da
-              janela. Sem esse registro, o indicador fica sem amostra. Empates em “Mais Comum” são
-              exibidos juntos.
-            </p>
-          </section>
-
-          <section
-            className="analysis-section spaced-section"
-            aria-labelledby="distribution-heading"
-          >
-            <div className="analysis-section-heading">
-              <div>
-                <h2 id="distribution-heading">Distribuição dos Indicadores</h2>
-                <p>Quantas vezes cada quantidade ocorreu, com comparação percentual.</p>
-              </div>
-              <label className="sort-field">
-                Indicador
-                <select value={metricKey} onChange={(event) => setMetricKey(event.target.value)}>
-                  {Object.entries(labels).map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div
-              className="analysis-table-wrap"
-              tabIndex={0}
-              aria-label="Distribuição do indicador selecionado"
-            >
-              <table className="analysis-table distribution-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Quantidade</th>
-                    <th scope="col">Concursos</th>
-                    <th scope="col">Janela %</th>
-                    <th scope="col">Geral %</th>
-                    <th scope="col" className="text-cell">
-                      Janela Selecionada
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {metricValues.map((value) => {
-                    const current = selectedMetric?.distribution.find((b) => b.value === value);
-                    const historic = historicalMetric?.distribution.find((b) => b.value === value);
-                    return (
-                      <tr key={value}>
-                        <th scope="row">{value}</th>
-                        <td>{current?.count ?? 0}</td>
-                        <td>{selectedMetric?.samples ? decimal(current?.percentage ?? 0) : '—'}</td>
+                  </thead>
+                  <tbody>
+                    {analysis.selected.metrics.map((metric) => (
+                      <tr
+                        key={metric.key}
+                        className={compositionKey === metric.key ? 'selected-frequency' : undefined}
+                        onClick={() => showComposition(metric.key)}
+                      >
+                        <th scope="row" className="text-cell">
+                          <button
+                            type="button"
+                            className="metric-select"
+                            aria-pressed={compositionKey === metric.key}
+                            aria-controls="metrics-composition"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              showComposition(metric.key);
+                            }}
+                          >
+                            {labels[metric.key]}
+                          </button>
+                        </th>
+                        <td>{decimal(metric.mean)}</td>
                         <td>
-                          {historicalMetric?.samples ? decimal(historic?.percentage ?? 0) : '—'}
+                          {decimal(
+                            analysis.historical.metrics.find((m) => m.key === metric.key)?.mean
+                          )}
                         </td>
-                        <td className="text-cell">
-                          <div className="distribution-track" aria-hidden="true">
-                            <span style={{ width: `${current?.percentage ?? 0}%` }} />
-                          </div>
+                        <td>
+                          {metric.min ?? '—'}–{metric.max ?? '—'}
                         </td>
+                        <td>{modes(metric)}</td>
+                        <td>{integer(metric.samples)}</td>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <p className="analysis-footnote">
-              Cada percentual usa a amostra válida do próprio indicador. Pares e ímpares, moldura e
-              miolo são complementares.
-            </p>
-          </section>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="analysis-footnote">
+                Repetição usa somente o concurso imediatamente anterior, mesmo se ele estiver fora
+                da janela. Sem esse registro, o indicador fica sem amostra. Empates em “Mais Comum”
+                são exibidos juntos.
+              </p>
+            </section>
+            <IndicatorBoard
+              id="metrics-composition"
+              title="Volante dos Indicadores"
+              metricKey={compositionKey}
+              label={labels[compositionKey]}
+            />
+          </div>
+
+          <div className="analysis-grid spaced-section indicator-layout">
+            <section className="analysis-section" aria-labelledby="distribution-heading">
+              <div className="analysis-section-heading">
+                <div>
+                  <h2 id="distribution-heading">Distribuição dos Indicadores</h2>
+                  <p>Quantas vezes cada quantidade ocorreu, com comparação percentual.</p>
+                </div>
+                <label className="sort-field">
+                  Indicador
+                  <select
+                    value={metricKey}
+                    onChange={(event) => showComposition(event.target.value, true)}
+                  >
+                    {Object.entries(labels).map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div
+                className="analysis-table-wrap"
+                tabIndex={0}
+                aria-label="Distribuição do indicador selecionado"
+              >
+                <table className="analysis-table distribution-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Quantidade</th>
+                      <th scope="col">Concursos</th>
+                      <th scope="col">Janela %</th>
+                      <th scope="col">Geral %</th>
+                      <th scope="col" className="text-cell">
+                        Janela Selecionada
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {metricValues.map((value) => {
+                      const current = selectedMetric?.distribution.find((b) => b.value === value);
+                      const historic = historicalMetric?.distribution.find(
+                        (b) => b.value === value
+                      );
+                      return (
+                        <tr key={value}>
+                          <th scope="row">{value}</th>
+                          <td>{current?.count ?? 0}</td>
+                          <td>
+                            {selectedMetric?.samples ? decimal(current?.percentage ?? 0) : '—'}
+                          </td>
+                          <td>
+                            {historicalMetric?.samples ? decimal(historic?.percentage ?? 0) : '—'}
+                          </td>
+                          <td className="text-cell">
+                            <div className="distribution-track" aria-hidden="true">
+                              <span style={{ width: `${current?.percentage ?? 0}%` }} />
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <p className="analysis-footnote">
+                Cada percentual usa a amostra válida do próprio indicador. Pares e ímpares, moldura
+                e miolo são complementares.
+              </p>
+            </section>
+            <IndicatorBoard
+              id="distribution-composition"
+              title="Volante da Distribuição"
+              metricKey={metricKey}
+              label={labels[metricKey]}
+            />
+          </div>
 
           <section className="analysis-section spaced-section" aria-labelledby="positions-heading">
             <div className="analysis-section-heading">

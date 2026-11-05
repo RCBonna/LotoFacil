@@ -151,3 +151,42 @@ A informação **Última importação confirmada** aparece ao abrir Resultados, 
 Em **Resultados**, clique em qualquer ponto da linha de um concurso ou no seu número. As 15 dezenas ficam marcadas no volante e a identificação mostra concurso e data do sorteio. A linha também fica destacada. Para usar pelo teclado, dê foco ao botão do número e pressione Enter ou Espaço.
 
 O volante começa sem seleção. **Limpar Volante** remove a marcação; mudar página, busca ou revisão da base também limpa a seleção. No computador, ele acompanha a rolagem da lista; em telas menores, selecionar um concurso leva a visualização até o volante. Esse recurso é somente visual e não modifica jogos nem o SQLite.
+
+## Simulações Retrospectivas — Etapa 7
+
+1. Abra **Simulações**. Informe as regras da estratégia, o primeiro/último concurso alvo e uma semente opcional. A quantidade no texto é **por concurso**, não o total do experimento.
+2. Clique em **Revisar Simulação**. Confira alvos disponíveis/ausentes, revisão, janela de treinamento, fixas/excluídas, filtros, teto histórico e semente.
+3. Clique em **Confirmar e Simular**. A execução percorre os alvos em ordem de concurso e compara as duas estratégias. Use **Cancelar Simulação** se necessário.
+4. Confira **Acertos de 11 a 15**, a distribuição completa e a tabela por concurso. Abra **Conferir Alvo** para janela efetiva, amostra, lacunas, classes, referência e sementes específicas.
+5. Exporte **Resumo CSV** para comparação tabular e **Experimento JSON** para preservar configuração, jogos e acertos completos. Resultados ficam em memória; outra execução ou reinício os substitui.
+
+Exemplo: `Gere 10 jogos; últimos 30 concursos; 8 pares; entre 4 e 6 primos`, avaliando um intervalo de concursos já presente no SQLite. Sem janela no texto, usa os últimos 30 anteriores. Também aceita histórico completo (sempre limitado ao passado) e intervalo fixo de treino, desde que termine antes do primeiro alvo. As regras reconhecidas são as mesmas da geração, inclusive teto histórico de 10..14; nenhuma informação de alvo/futuro é usada para gerar ou classificar.
+
+**Repetidas na simulação** compara com o concurso alvo−1, inclusive fora da janela de treino. Se esse registro faltar e a regra exigir repetidas, o alvo é ignorado e recebe motivo. Isso difere da geração avulsa, cuja referência é o último concurso da janela selecionada. Alvos sem treino não são comparados; alvos ausentes aparecem na contagem da revisão e não são inventados. Janela recente pode ter menos registros do que o solicitado: a amostra efetiva fica explícita por alvo.
+
+**Comparação justa de quantidade:** a referência aleatória recebe exatamente o número de jogos válidos encontrados pela estratégia naquele alvo, mesmo em entrega parcial. O aleatório é sem filtros, amostrado entre todos os jogos de 15 dentre 25, sem duplicatas dentro do alvo. Cada grupo tem jogos únicos; um jogo pode reaparecer em alvos diferentes. O melhor acerto por alvo e as médias/distribuições usam a quantidade efetiva, não a solicitada.
+
+Limites iniciais: **100 concursos alvo por intervalo, 1.000 jogos por alvo, 100.000 candidatos por alvo e 30 segundos para o experimento inteiro**. Se o universo ou orçamento de candidatos acabar, o alvo pode ter menos jogos (ou zero). Se atingir o tempo global ou cancelar, descarta somente o alvo ainda incompleto e preserva os já comparados; quantidade e motivos ficam visíveis. Resultado parcial não significa que todas as regras eram incompatíveis.
+
+Guarde a semente, o JSON e os dados correspondentes à revisão para repetir. O orçamento por candidatos é determinístico; um corte por relógio pode alterar o último alvo que conseguiu terminar. O CSV é um resumo; o JSON contém os jogos dos dois grupos e permite conferir cada acerto contra o sorteio registrado. A exportação não contém cópia integral do histórico de treinamento.
+
+A referência é uma realização aleatória, que pode oscilar. Não se calcula premiação ou significância estatística, não se ajustam filtros automaticamente e desempenho passado não demonstra vantagem futura. Escolha as regras antes de olhar os resultados dos alvos: selecionar só as configurações que foram bem no mesmo intervalo favorece conclusões enganosas.
+
+## Volantes dos Indicadores
+
+Em **Análises**, os quadros **Indicadores por Concurso** e **Distribuição dos Indicadores** têm seu próprio volante de composição.
+
+- Em Indicadores por Concurso, clique na linha ou no nome de um indicador; pelo teclado, use o botão do nome. A linha selecionada fica destacada e o volante acompanha a escolha.
+- Na Distribuição dos Indicadores, use o seletor Indicador. O volante correspondente acompanha esse seletor, independentemente da seleção no primeiro quadro.
+
+Pares, Ímpares, Primos, Moldura, Miolo e Fibonacci têm conjuntos fixos de 12, 13, 9, 16, 9 e 7 dezenas, respectivamente, no universo 1..25. O volante representa esse conjunto completo, **não um concurso sorteado, a média ou uma quantidade da distribuição**. Assim, Moldura marca as 16 posições da borda, mesmo quando uma linha da distribuição informa que um sorteio teve 8 ou 9 dezenas da moldura.
+
+Soma, Maior Sequência, Pares Consecutivos e Repetidas do Anterior dependem de um concurso (ou par de concursos); para eles, o volante fica sem marcações e explica que não há conjunto fixo. Para visualizar um sorteio específico, use a seleção de concurso em Resultados.
+
+Em telas estreitas, o volante aparece abaixo da tabela; selecionar um indicador leva a visualização até ele. No desktop, permanece ao lado e acompanha a rolagem dentro do quadro. O Mapa de Frequências original mantém sua própria interação.
+
+## Aparência dos Volantes
+
+Todos os volantes agora têm acabamento inspirado no exemplo enviado: cabeçalho magenta, trevo vetorial, nome LOTOFÁCIL em itálico, marcas decorativas e área de números em amarelo-claro. A ordem e a grade 5 × 5 continuam iguais.
+
+Em Resultados e nas composições dos indicadores, as dezenas marcadas usam preenchimento magenta escuro, texto claro e negrito, sem sublinhado. No mapa de frequências, tons leves de dourado/azul/verde continuam diferenciando classes, com as letras Q/N/F e a legenda; a dezena selecionada recebe destaque magenta. A aparência não muda dados nem a interpretação da composição.

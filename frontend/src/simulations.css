@@ -1,0 +1,30 @@
+.simulation-fields {
+  margin-top: 20px;
+}
+.simulation-output {
+  margin-top: 24px;
+}
+.simulation-subheading {
+  padding: 16px 20px;
+  border-top: 1px solid var(--color-border);
+  font-size: 0.875rem;
+}
+.simulation-more {
+  padding: 16px 20px;
+}
+.simulation-more .combo-table {
+  margin-top: 12px;
+}
+.simulation-detail {
+  white-space: normal;
+  text-align: left;
+  max-width: 60ch;
+  min-width: 180px;
+  font-size: 0.75rem;
+}
+.simulation-detail p {
+  margin-top: 8px;
+}
+.simulation .combo-table th {
+  text-align: right;
+}

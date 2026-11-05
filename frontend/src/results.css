@@ -321,8 +321,7 @@ main {
   border-color: var(--color-link);
   color: var(--color-white);
   font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 4px;
+  text-decoration: none;
 }
 .clear-board {
   margin-top: 16px;

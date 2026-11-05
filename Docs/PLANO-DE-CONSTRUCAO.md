@@ -16,7 +16,7 @@ Cada etapa funcional termina em validação conjunta antes da seguinte. Os teste
 | 4 | Indicadores e comparação de janelas | Conferir manualmente exemplos conhecidos | Implementada, com conferência independente; aguarda auditoria do usuário |
 | 5 | Combinações de 2 a 15 dezenas | Comparar contagens, desempenho e cancelamento | Implementada em 27/10/2026; aguarda validação conjunta |
 | 6 | Interpretação de texto e geração | Conferir regras, jogos únicos e incompatibilidades | Implementada em 27/10/2026; aguarda validação conjunta |
-| 7 | Testes retrospectivos e referência aleatória | Verificar cronologia e reprodutibilidade | Planejada |
+| 7 | Testes retrospectivos e referência aleatória | Verificar cronologia e reprodutibilidade | Implementada em 04/11/2026; aguarda validação conjunta |
 | 8 | Revisão e distribuição local | Instalação limpa, backup, restauração e revisão visual | Planejada |
 
 ### Etapa 2 — Base Executável

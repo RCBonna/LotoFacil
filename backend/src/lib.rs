@@ -4,6 +4,7 @@ pub mod domain;
 pub mod generation;
 pub mod imports;
 pub mod jobs;
+pub mod simulations;
 pub mod source;
 pub mod storage;
 
@@ -182,6 +183,7 @@ async fn local_request(request: Request, next: Next) -> Response {
 pub fn app(frontend: PathBuf, jobs: Jobs) -> Router {
     let combinations = combinations::router(jobs.storage.clone());
     let generation = generation::router(jobs.storage.clone());
+    let simulations = simulations::router(jobs.storage.clone());
     let api = Router::new()
         .route(
             "/health",
@@ -198,6 +200,7 @@ pub fn app(frontend: PathBuf, jobs: Jobs) -> Router {
         .route("/analytics", get(analytics))
         .merge(combinations)
         .merge(generation)
+        .merge(simulations)
         .route("/imports/file", post(file))
         .route("/imports/official", post(official))
         .route("/imports/update", post(update))

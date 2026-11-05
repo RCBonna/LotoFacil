@@ -1,3 +1,4 @@
+import { LotterySlip } from './LotterySlip';
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowDownToLine,
@@ -648,24 +649,26 @@ export function Results({
               ? `Concurso ${selectedDraw.contest} · ${drawDate(selectedDraw.draw_date)}`
               : 'Clique em um concurso para visualizar as 15 dezenas sorteadas.'}
           </p>
-          <div
-            className="lottery-board"
-            role="img"
-            aria-label={
-              selectedDraw
-                ? `Volante do concurso ${selectedDraw.contest}, ${drawDate(selectedDraw.draw_date)}. Dezenas sorteadas: ${selectedDraw.numbers.map((n) => String(n).padStart(2, '0')).join(', ')}.`
-                : 'Volante da Lotofácil, de 1 a 25. Nenhum concurso selecionado.'
-            }
-          >
-            {Array.from({ length: 25 }, (_, i) => (
-              <span
-                key={i}
-                className={selectedDraw?.numbers.includes(i + 1) ? 'is-drawn' : undefined}
-              >
-                {String(i + 1).padStart(2, '0')}
-              </span>
-            ))}
-          </div>
+          <LotterySlip>
+            <div
+              className="lottery-board"
+              role="img"
+              aria-label={
+                selectedDraw
+                  ? `Volante do concurso ${selectedDraw.contest}, ${drawDate(selectedDraw.draw_date)}. Dezenas sorteadas: ${selectedDraw.numbers.map((n) => String(n).padStart(2, '0')).join(', ')}.`
+                  : 'Volante da Lotofácil, de 1 a 25. Nenhum concurso selecionado.'
+              }
+            >
+              {Array.from({ length: 25 }, (_, i) => (
+                <span
+                  key={i}
+                  className={selectedDraw?.numbers.includes(i + 1) ? 'is-drawn' : undefined}
+                >
+                  {String(i + 1).padStart(2, '0')}
+                </span>
+              ))}
+            </div>
+          </LotterySlip>
           <span className="board-caption" role="status">
             {selectedDraw
               ? `Concurso ${selectedDraw.contest} · 15 dezenas marcadas`

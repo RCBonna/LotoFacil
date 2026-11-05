@@ -119,3 +119,17 @@ Nesta entrega foi criada cópia anterior à migração em `%LOCALAPPDATA%/LotoFa
 ## Atualização do Volante Interativo
 
 Sem novas dependências, migrações ou alteração dos dados. Recompile frontend/backend e reinicie conforme o procedimento de versão. A seleção é temporária da página; recarregar ou sair da tela a descarta.
+
+## Atualização com Simulações Retrospectivas
+
+Sem novas dependências ou migração de banco. Compile frontend/backend juntos com versão de auditoria e reinicie pelo procedimento existente. A simulação roda localmente em thread de trabalho, com até 100 alvos/1.000 jogos por alvo/100.000 candidatos por alvo/30 s globais. Exportações CSV/JSON são salvas pelo navegador; resultados ficam em memória até nova execução ou reinício. Não altera resultados oficiais nem registra apostas.
+
+O teste isolado `tests/reference_simulations.py` usa somente Python padrão, o backend release já compilado e a porta 4780 livre. Pare o serviço pessoal antes desse teste; o script cria SQLite temporário fora do OneDrive, usa LOTOFACIL_DATA_DIR, encerra seu processo e remove o temporário no final. Depois inicie novamente o serviço pessoal. Não execute testes de interface real enquanto o fixture isolado estiver ocupando a mesma porta.
+
+## Atualização dos Volantes de Análise
+
+Sem dependências novas ou migração de dados. Recompile frontend/backend e reinicie pelo procedimento de versão para atualizar os dois volantes de composição. O backend é recompilado para incorporar a versão da auditoria; seus contratos e cálculos permanecem os mesmos.
+
+## Atualização Visual dos Volantes
+
+Sem dependências, migração ou configuração nova. O cabeçalho/trevo e as cores fazem parte do frontend compilado; usa fontes locais com fallback. Compile frontend/backend e reinicie pelo procedimento de versão para carregar o visual compartilhado. A recompilação do backend mantém o carimbo da auditoria alinhado.

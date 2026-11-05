@@ -167,7 +167,7 @@ fn put(r: &mut Rules, issues: &mut Vec<String>, label: &str, min: u32, max: u32)
         }
     }
 }
-fn parse(text: &str) -> (Rules, WindowQuery, Vec<String>) {
+pub(crate) fn parse(text: &str) -> (Rules, WindowQuery, Vec<String>) {
     let normalized = normalize(text);
     let words: Vec<_> = normalized
         .split(|c: char| !c.is_alphanumeric())
@@ -593,13 +593,13 @@ fn value(g: &Game, k: &str) -> u16 {
         }
     }
 }
-fn choose(n: usize, k: usize) -> usize {
+pub(crate) fn choose(n: usize, k: usize) -> usize {
     if k > n {
         return 0;
     }
     (0..k.min(n - k)).fold(1, |v, i| v * (n - i) / (i + 1))
 }
-fn unrank(pool: &[u8], mut rank: usize, mut k: usize) -> Vec<u8> {
+pub(crate) fn unrank(pool: &[u8], mut rank: usize, mut k: usize) -> Vec<u8> {
     let mut out = vec![];
     for (i, &n) in pool.iter().enumerate() {
         if k == 0 {
@@ -621,7 +621,7 @@ fn gcd(mut a: usize, mut b: usize) -> usize {
     }
     a
 }
-fn seed(s: &str) -> u64 {
+pub(crate) fn seed(s: &str) -> u64 {
     s.bytes().fold(14695981039346656037u64, |h, b| {
         (h ^ b as u64).wrapping_mul(1099511628211)
     })
@@ -757,6 +757,129 @@ async fn start(
     });
     Ok(Json(serde_json::json!({"id":id})))
 }
+
+#[derive(Clone, Serialize)]
+pub(crate) struct Trial {
+    pub window: Window,
+    pub classes: [String; 25],
+    pub reference: Option<Draw>,
+    pub history_count: usize,
+    pub checked: usize,
+    pub space: usize,
+    pub games: Vec<[u8; 15]>,
+    pub reason: String,
+}
+pub(crate) struct TrialRequest<'a> {
+    pub history: &'a BTreeMap<i64, Draw>,
+    pub query: &'a WindowQuery,
+    pub rules: &'a Rules,
+    pub revision: i64,
+    pub seed: &'a str,
+    pub target: i64,
+    pub stop: &'a AtomicBool,
+    pub deadline: Instant,
+}
+pub(crate) fn backtest_games(request: TrialRequest<'_>) -> Result<Trial, String> {
+    let TrialRequest {
+        history,
+        query,
+        rules,
+        revision,
+        seed: seed_text,
+        target,
+        stop,
+        deadline,
+    } = request;
+    if history.keys().any(|n| *n >= target) {
+        return Err("Histórico de treinamento contém concurso alvo/futuro.".into());
+    }
+    let a = analytics::analyze(history, query, revision)?;
+    if a.window.samples == 0 {
+        return Err("Sem concursos anteriores na janela de treinamento.".into());
+    }
+    let reference = history.get(&(target - 1)).cloned();
+    if rules.bounds.contains_key("repeated") && reference.is_none() {
+        return Err(
+            "Concurso imediatamente anterior ausente; filtro de repetidas não aferível.".into(),
+        );
+    }
+    let p = Preview {
+        id: String::new(),
+        text: String::new(),
+        seed: seed_text.into(),
+        algorithm: ALGORITHM.into(),
+        revision,
+        window: a.window.clone(),
+        history_window: a.historical_window,
+        history_masks: history
+            .values()
+            .map(|d| d.numbers.iter().fold(0u32, |m, n| m | 1 << (n - 1)))
+            .collect(),
+        rules: rules.clone(),
+        issues: vec![],
+        labels: vec![],
+        classes: std::array::from_fn(|i| a.frequencies[i].category.unwrap_or("unavailable").into()),
+        reference: reference.clone(),
+    };
+    let pool: Vec<u8> = (1..=25)
+        .filter(|n| !rules.fixed.contains(n) && !rules.excluded.contains(n))
+        .collect();
+    let slots = 15 - rules.fixed.len();
+    let space = choose(pool.len(), slots);
+    let hash = seed(seed_text);
+    let mut rank = hash as usize % space;
+    let mut step = ((hash >> 32) as usize % space).max(1);
+    while gcd(step, space) != 1 {
+        step += 1;
+    }
+    let budget = space.min(100_000);
+    let mut checked = 0;
+    let mut games = Vec::with_capacity(rules.quantity);
+    while checked < budget && games.len() < rules.quantity {
+        if stop.load(Ordering::Relaxed) || Instant::now() >= deadline {
+            return Err("Execução interrompida; alvo em processamento descartado.".into());
+        }
+        let mut numbers = rules.fixed.clone();
+        numbers.extend(unrank(&pool, rank, slots));
+        numbers.sort_unstable();
+        let g = evaluate(numbers.try_into().unwrap(), &p);
+        checked += 1;
+        rank = (rank + step) % space;
+        if !rules.bounds.iter().all(|(k, b)| {
+            let v = value(&g, k);
+            v >= b.min && v <= b.max
+        }) {
+            continue;
+        }
+        let mask = g.numbers.iter().fold(0u32, |m, n| m | 1 << (n - 1));
+        if p.history_masks
+            .iter()
+            .any(|m| (mask & m).count_ones() > u32::from(rules.max_historical_overlap))
+        {
+            continue;
+        }
+        games.push(g.numbers);
+    }
+    let reason = if games.len() == rules.quantity {
+        "Quantidade solicitada gerada."
+    } else if checked == space {
+        "Universo esgotado."
+    } else {
+        "Limite de 100.000 candidatos atingido."
+    }
+    .into();
+    Ok(Trial {
+        window: a.window,
+        classes: p.classes,
+        reference,
+        history_count: history.len(),
+        checked,
+        space,
+        games,
+        reason,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

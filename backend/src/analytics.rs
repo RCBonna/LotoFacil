@@ -2,7 +2,7 @@ use crate::domain::Draw;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct WindowQuery {
     pub window: Option<String>,
     pub count: Option<usize>,

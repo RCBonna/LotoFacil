@@ -2,13 +2,13 @@
 
 ## Entrega Atual
 
-Interface: `Versão: 2026.10.28 07:54`. Etapas 1 a 6 implementadas: estrutura Rust/React, importação e atualização incremental SQLite, indicadores, comparação de janelas combinações de 2 a 15 dezenas e geração por texto. Iniciador PowerShell copiável para a Área de Trabalho disponível na raiz.
+Interface: `Versão: 2026.11.04 21:31`. Etapas 1 a 7 implementadas: estrutura Rust/React, importação e atualização incremental SQLite, indicadores, comparação de janelas combinações de 2 a 15 dezenas geração por texto e simulações retrospectivas. Iniciador PowerShell copiável para a Área de Trabalho disponível na raiz.
 
 O usuário solicitou a publicação em `RCBonna/LotoFacil` em 26/10/2026. A implementação foi publicada em `main`, commit `0754aacd803ea52dd5c185ba9a8ab606a8c095e9`, com hash remoto conferido. Nenhuma mudança funcional acompanha esta atualização documental; a versão da interface permanece a mesma.
 
 ## Dados Locais
 
-Última conferência: 3.815 concursos, de 1 a 3815, sem lacunas, revisão dos dados 4, todas as datas preenchidas; esquema 2. SQLite fora do repositório/OneDrive. Banco, planilha original e artefatos gerados não são publicados; um clone precisa importar novamente os dados oficiais ou utilizar um backup local consistente.
+Última conferência: 3.820 concursos, de 1 a 3820, sem lacunas, revisão dos dados 5, todas as datas preenchidas; esquema 2. SQLite fora do repositório/OneDrive. Banco, planilha original e artefatos gerados não são publicados; um clone precisa importar novamente os dados oficiais ou utilizar um backup local consistente.
 
 ## Validação
 
@@ -19,7 +19,7 @@ O usuário solicitou a publicação em `RCBonna/LotoFacil` em 26/10/2026. A impl
 
 ## Próximo Passo
 
-Após validação conjunta da geração, implementar a etapa 7: testes retrospectivos com cronologia correta e comparação com referência aleatória reproduzível. Não avançar antes do aceite do usuário.
+Após validação conjunta das simulações, seguir para a etapa 8: revisão/distribuição local, instalação limpa e backup/restauração integrados. Não avançar antes do aceite do usuário.
 
 Antes de cada entrega funcional para auditoria: encerrar o serviço, executar `npm run version:audit`, compilar frontend/backend, reiniciar e verificar que as revisões coincidem. Usar Impeccable em alterações de telas e manter diário, manuais e instalação atualizados.
 
@@ -51,3 +51,14 @@ Data do sorteio no SQLite e tabela, prévia completa de até 10 novos e última 
 
 
 Volante selecionável em Resultados: clique/teclado marca o concurso/data e 15 dezenas, limpeza e reset por consulta. Versão 2026.10.28 07:54, serviço ativo; 33 cenários de interface aprovados. SQLite não alterado nesta atualização. Sem commit/push.
+
+
+## Simulações em 04/11/2026
+
+Etapa 7 implementada localmente: comparação retrospectiva com prefixos do passado, referência pseudoaleatória pareada, progresso/cancelamento e CSV/JSON. 36 testes de interface e referência independente em banco isolado aprovados. Versão final 2026.11.04 20:11. Última publicação anterior: afdd9df; mudanças de simulação ainda sem commit/push.
+
+
+Atualização 20:46: dois volantes independentes de composição em Análises (indicadores e distribuição), seis grupos fixos e explicação para indicadores sem composição fixa. 39 testes de interface aprovados; serviço ativo. Sem alteração dos dados ou commit/push.
+
+
+Visual dos volantes atualizado em 21:23, inspirado na referência do usuário: cabeçalho magenta/trevo/wordmark e papel amarelo-claro. Grade 5×5 e interações preservadas nos quatro painéis; 39 testes de interface aprovados. Sem novas dependências, alteração de dados ou commit/push. Serviço ativo.
