@@ -117,6 +117,7 @@ async fn save(State(jobs): State<Jobs>, Json(input): Json<Save>) -> ApiResult<Va
 struct List {
     page: Option<usize>,
     contest: Option<i64>,
+    draw_date: Option<String>,
 }
 async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<Value> {
     let page = query.page.unwrap_or(0);
@@ -127,20 +128,37 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
             "Informe página e concurso válidos.",
         ));
     }
+    if query
+        .draw_date
+        .as_ref()
+        .is_some_and(|date| crate::domain::parse_date(date).ok().as_ref() != Some(date))
+    {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_DATE",
+            "Escolha uma data prevista válida.",
+        ));
+    }
     let mut tx = jobs.storage.pool.begin().await.map_err(db_error)?;
-    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bets WHERE (? IS NULL OR contest=?)")
-        .bind(query.contest)
-        .bind(query.contest)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db_error)?;
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM bets WHERE (? IS NULL OR contest=?) AND (? IS NULL OR draw_date=?)",
+    )
+    .bind(query.contest)
+    .bind(query.contest)
+    .bind(query.draw_date.as_deref())
+    .bind(query.draw_date.as_deref())
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db_error)?;
     let sql = format!(
-        "SELECT b.*,r.draw_date actual_date,({}) result_mask FROM bets b LEFT JOIN results r ON r.contest=b.contest WHERE (? IS NULL OR b.contest=?) ORDER BY b.contest DESC,b.created_at DESC,b.id LIMIT 30 OFFSET ?",
+        "SELECT b.*,r.draw_date actual_date,({}) result_mask FROM bets b LEFT JOIN results r ON r.contest=b.contest WHERE (? IS NULL OR b.contest=?) AND (? IS NULL OR b.draw_date=?) ORDER BY b.contest DESC,b.created_at DESC,b.id LIMIT 30 OFFSET ?",
         result_mask()
     );
     let records = sqlx::query(&sql)
         .bind(query.contest)
         .bind(query.contest)
+        .bind(query.draw_date.as_deref())
+        .bind(query.draw_date.as_deref())
         .bind((page * 30) as i64)
         .fetch_all(&mut *tx)
         .await
@@ -163,8 +181,16 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
             .copied()
             .filter(|n| mask.is_some_and(|m| m & (1 << (n - 1)) != 0))
             .collect();
-        rows.push(json!({"id":row.try_get::<String,_>("id").map_err(db_error)?,"contest":row.try_get::<i64,_>("contest").map_err(db_error)?,"draw_date":row.try_get::<String,_>("draw_date").map_err(db_error)?,"created_at":row.try_get::<String,_>("created_at").map_err(db_error)?,"numbers":numbers,"hits":row.try_get::<Option<i64>,_>("hits").map_err(db_error)?,"checked_at":row.try_get::<Option<String>,_>("checked_at").map_err(db_error)?,"actual_date":row.try_get::<Option<String>,_>("actual_date").map_err(db_error)?,"matched":matched}));
+        let missed: Vec<u8> = (1..=25)
+            .filter(|n| mask.is_some_and(|m| m & (1 << (n - 1)) != 0) && !numbers.contains(n))
+            .collect();
+        rows.push(json!({"id":row.try_get::<String,_>("id").map_err(db_error)?,"contest":row.try_get::<i64,_>("contest").map_err(db_error)?,"draw_date":row.try_get::<String,_>("draw_date").map_err(db_error)?,"created_at":row.try_get::<String,_>("created_at").map_err(db_error)?,"numbers":numbers,"hits":row.try_get::<Option<i64>,_>("hits").map_err(db_error)?,"checked_at":row.try_get::<Option<String>,_>("checked_at").map_err(db_error)?,"actual_date":row.try_get::<Option<String>,_>("actual_date").map_err(db_error)?,"matched":matched,"missed":missed}));
     }
+    let dates: Vec<String> =
+        sqlx::query_scalar("SELECT DISTINCT draw_date FROM bets ORDER BY draw_date DESC")
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
-    Ok(Json(json!({"total":total,"rows":rows})))
+    Ok(Json(json!({"total":total,"rows":rows,"dates":dates})))
 }

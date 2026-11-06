@@ -2,13 +2,13 @@
 
 ## Entrega Atual
 
-Interface: `Versão: 2026.11.05 19:58`. Etapas 1 a 7 implementadas: estrutura Rust/React, importação e atualização incremental SQLite, indicadores, comparação de janelas combinações de 2 a 15 dezenas geração por texto e simulações retrospectivas. Iniciador PowerShell copiável para a Área de Trabalho disponível na raiz.
+Interface: `Versão: 2026.11.06 19:32`. Etapas 1 a 7 implementadas: estrutura Rust/React, importação e atualização incremental SQLite, indicadores, comparação de janelas combinações de 2 a 15 dezenas geração por texto e simulações retrospectivas. Iniciador PowerShell copiável para a Área de Trabalho disponível na raiz.
 
-Última publicação confirmada: `main`, commit `5f64105` em RCBonna/LotoFacil. As alterações de 05/11/2026 ainda não têm commit/push, conforme instrução do usuário.
+Publicação autorizada em 06/11/2026 na branch `main` de RCBonna/LotoFacil. Esta entrega reúne os ajustes de apostas/geração e documentação descritos no diário; o histórico Git identifica o commit da entrega. Publicação anterior: `cc4a218` (05/11/2026).
 
 ## Dados Locais
 
-Última conferência: 3.820 concursos, de 1 a 3820, sem lacunas, revisão dos dados 5, todas as datas preenchidas; esquema 3 (migração em 05/11/2026). SQLite fora do repositório/OneDrive. Banco, planilha original e artefatos gerados não são publicados; um clone precisa importar novamente os dados oficiais ou utilizar um backup local consistente.
+Conferência em 06/11/2026: 3.822 concursos, de 1 a 3822, sem lacunas, revisão dos dados 7, todas as datas preenchidas; esquema 3 (migração em 05/11/2026). SQLite fora do repositório/OneDrive. Banco, planilha original e artefatos gerados não são publicados; um clone precisa importar novamente os dados oficiais ou utilizar um backup local consistente.
 
 ## Validação
 
@@ -70,3 +70,10 @@ Fluxo autorizado implementado: exatamente 9 repetidas com referência explícita
 
 
 Atualização 19:21: referência configurável em 8/9/10, modo variável ou subconjunto escolhido automaticamente e fixado em todos os jogos. Escolha congelada pela semente, respeitando fixas/exclusões; outros filtros podem restringir. Sem nova migração; aguardando auditoria conjunta.
+
+
+## Entrega de 06/11/2026
+
+Minhas Apostas mostra sorteadas ausentes do jogo em caixas e permite filtrar Data Prevista por lista das datas salvas, combinada com concurso. Geração usa índices 01–10, destaque das fixas, aviso vermelho de entrega incompleta, legendas MCH/Rep/Ref em branco, revisão com linhas próprias e filtros de classes na tabela congelada. Semente fica em opções recolhidas e CSV. Sem migração nova ou mudança de instalação.
+
+As verificações desta entrega incluem integração nativa isolada e testes de interface focados por alteração em 390/768/1440 px; resultados, limites e comandos no diário. A suíte completa de 42 cenários foi aprovada em 05/11 e não foi repetida na publicação de 06/11. TypeScript e formatação foram reconferidos antes do commit. Aguardar auditoria conjunta antes de nova etapa funcional.

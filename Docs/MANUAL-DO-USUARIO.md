@@ -229,3 +229,18 @@ Na tabela de Jogos Gerados, MCH significa Maior Coincidência Histórica; a lege
 
 
 Na tabela de Jogos Gerados, Rep/Ref = Repetidas da Referência; a legenda acompanha MCH abaixo da grade quando esse indicador estiver presente.
+
+
+Minhas Apostas substitui a lista textual de acertos pela linha “Sorteadas que faltaram”, com caixas para as dezenas sorteadas que ficaram fora do jogo. A primeira linha mantém as 15 apostadas e os acertos em azul, com identificação acessível por dezena. GET /api/bets inclui missed (resultado menos aposta, ordenado); pendentes não mostram a linha, 15 acertos mostram “Nenhuma”. Sem gravação extra ou migração.
+
+
+Jogos Gerados mostra numeração com no mínimo dois dígitos (01, 02… 10; 100 e maiores preservados). Dezenas fixas, tanto do texto quanto do subconjunto automático, aparecem em azul e negrito, conforme as regras congeladas da geração; a legenda abaixo da tabela identifica esse destaque. Cópia/CSV continuam com dezenas sem formatação visual.
+
+
+Na geração concluída com quantidade inferior à solicitada, a mensagem de estado/quantidade aparece em vermelho e negrito. Durante a execução e nas entregas completas, a apresentação normal é mantida. As siglas MCH e Rep/Ref ficam em negrito na legenda.
+
+
+Na revisão de geração, Dezenas e Subconjunto automático começam em linhas próprias. Os filtros Quentes/Neutras/Frias ficam nos rótulos das linhas de Classes Congeladas (quantidade exata, intervalo ou — sem filtro), sem repetição acima. A semente foi removida dos resumos principais e continua em Opções de Reprodução, recolhida inicialmente, e no CSV; os cálculos permanecem iguais.
+
+
+Minhas Apostas permite filtrar por Data Prevista em lista com as datas distintas das apostas salvas, da mais recente para a mais antiga, ou Todas as Datas. Pode combinar com concurso; Buscar Apostas aplica os filtros e retorna à primeira página. API GET /api/bets aceita draw_date ISO, valida a data e retorna dates independente do filtro, além de total/rows. Sem migração. Na legenda de geração, somente as siglas MCH e Rep/Ref receberam branco e negrito.

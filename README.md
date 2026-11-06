@@ -59,3 +59,8 @@ Etapa 7: experimentos retrospectivos com regras congeladas, treinamento somente 
 ## Apostas Disponíveis
 
 Gerar Jogos permite exatamente 9 dezenas de um concurso de referência (último da base ou escolhido). Após apostar, selecione os jogos, consulte próximo concurso/data oficiais e confirme o registro local. Minhas Apostas guarda os jogos e mostra acertos depois da importação confirmada dos resultados. Registro pessoal, sem envio de aposta ou cálculo de prêmio; consulte Manual e Instalação sobre backup e esquema 3.
+
+
+## Ajustes de Geração e Acompanhamento
+
+Minhas Apostas permite filtrar por Data Prevista em uma lista das datas salvas, além de mostrar em caixas as sorteadas que faltaram. Na geração, fixas ficam destacadas, entregas parciais aparecem em vermelho e a revisão reúne filtros de classes na tabela congelada. Reprodução por semente continua disponível nas opções recolhidas e no CSV. Consulte o Manual do Usuário para os controles e o Diário para as validações de cada entrega.

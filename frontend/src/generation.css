@@ -106,7 +106,7 @@
   border: 1px solid var(--color-control-border);
 }
 .generation-class-scroll th {
-  width: 92px;
+  width: 128px;
   padding: 4px 8px;
   text-align: left;
   font-weight: 600;
@@ -196,4 +196,71 @@
 .generation-reference select {
   width: 100%;
   max-width: 100%;
+}
+
+.bet-missed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bet-missed > small {
+  color: var(--color-muted);
+}
+.bet-missed .bet-numbers {
+  margin-bottom: 0;
+}
+.bet-missed .bet-numbers span {
+  background: var(--color-elevated);
+  border: 1px solid var(--color-border);
+}
+
+.generated-ticket-index {
+  margin-right: 8px;
+}
+.generated-fixed-number {
+  color: var(--color-link);
+  font-weight: 700;
+}
+
+.generation-output .analysis-section-heading .generation-incomplete {
+  color: var(--color-error);
+  font-weight: 600;
+}
+
+.reference-line {
+  display: block;
+  margin-top: 8px;
+}
+.class-filter-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.class-filter-count {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.generation-body .class-filter-help {
+  margin-top: 8px;
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+.generation-reproduction {
+  margin: 16px 0;
+  font-size: 0.8125rem;
+}
+.generation-reproduction summary {
+  padding: 8px 0;
+}
+.generation-reproduction p {
+  margin: 8px 0 12px;
+  max-width: 75ch;
+  color: var(--color-muted);
+}
+
+.generation-legend-term {
+  color: var(--color-white);
+  font-weight: 700;
 }

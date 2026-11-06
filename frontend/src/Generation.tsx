@@ -402,7 +402,12 @@ export function Generation({ connection }: { connection: Connection }) {
             impedir a geração.
           </p>
         </fieldset>
-        <div className="analysis-filters">
+        <details className="generation-reproduction">
+          <summary>Opções de Reprodução</summary>
+          <p>
+            Informe a mesma semente para repetir a escolha com as mesmas regras e histórico. Ela
+            também fica registrada no CSV.
+          </p>
           <label className="filter-field">
             Semente Opcional
             <input
@@ -416,6 +421,8 @@ export function Generation({ connection }: { connection: Connection }) {
               placeholder="Gerada automaticamente"
             />
           </label>
+        </details>
+        <div className="analysis-filters">
           <button className="button button-primary" disabled={!online || busy || running}>
             {busy ? 'Processando…' : 'Interpretar Texto'}
           </button>
@@ -460,23 +467,24 @@ export function Generation({ connection }: { connection: Connection }) {
               </p>
             )}
             <dl className="generation-rules">
-              {Object.entries(preview.rules.bounds).map(([key, b]) => (
-                <div key={key}>
-                  <dt>{labels[key] ?? key}</dt>
-                  <dd>{b.min === b.max ? b.min : `${b.min} a ${b.max}`}</dd>
-                </div>
-              ))}
+              {Object.entries(preview.rules.bounds)
+                .filter(([key]) => !['hot', 'neutral', 'cold'].includes(key))
+                .map(([key, b]) => (
+                  <div key={key}>
+                    <dt>{labels[key] ?? key}</dt>
+                    <dd>{b.min === b.max ? b.min : `${b.min} a ${b.max}`}</dd>
+                  </div>
+                ))}
             </dl>
             {Object.keys(preview.rules.bounds).length === 0 && (
               <p>Sem filtros de indicadores: somente fixas e excluídas, quando informadas.</p>
             )}
-            <p className="generation-seed">
-              Semente: <code>{preview.seed}</code>
-            </p>
             <p>
               Algoritmo: {preview.algorithm}. Repetidas usa o concurso{' '}
               {preview.reference?.contest ?? '—'} como referência.
-              {preview.reference && <> Dezenas: {digits(preview.reference.numbers)}.</>}
+              {preview.reference && (
+                <span className="reference-line">Dezenas: {digits(preview.reference.numbers)}</span>
+              )}
             </p>
             {preview.reference_selection && (
               <p className="reference-selection-review">
@@ -488,13 +496,13 @@ export function Generation({ connection }: { connection: Connection }) {
                 </strong>
                 {preview.reference_selection.mode === 'fixed' && (
                   <>
-                    {' '}
-                    · Subconjunto automático:{' '}
-                    <strong>
-                      {digits(preview.reference_selection.fixed) ||
-                        'Indisponível; confira os erros abaixo'}
-                    </strong>
-                    .
+                    <span className="reference-line">
+                      Subconjunto automático:{' '}
+                      <strong>
+                        {digits(preview.reference_selection.fixed) ||
+                          'Indisponível; confira os erros abaixo'}
+                      </strong>
+                    </span>
                   </>
                 )}{' '}
                 As outras {15 - preview.reference_selection.count} dezenas serão de fora desse
@@ -517,7 +525,18 @@ export function Generation({ connection }: { connection: Connection }) {
                       ['cold', 'Frias'],
                     ].map(([key, label]) => (
                       <tr key={key}>
-                        <th scope="row">{label}</th>
+                        <th scope="row">
+                          <span className="class-filter-label">
+                            {label}
+                            <span className="class-filter-count">
+                              {preview.rules.bounds[key]
+                                ? preview.rules.bounds[key].min === preview.rules.bounds[key].max
+                                  ? preview.rules.bounds[key].min
+                                  : `${preview.rules.bounds[key].min} a ${preview.rules.bounds[key].max}`
+                                : '—'}
+                            </span>
+                          </span>
+                        </th>
                         {Array.from({ length: 25 }, (_, i) => (
                           <td key={i}>
                             {preview.classes[i] === key && (
@@ -532,6 +551,9 @@ export function Generation({ connection }: { connection: Connection }) {
                   </tbody>
                 </table>
               </div>
+              <p className="class-filter-help">
+                Quantidade ao lado da classe: filtro por jogo. — indica sem filtro.
+              </p>
             </details>
             {preview.issues.length > 0 ? (
               <div role="alert">
@@ -572,7 +594,14 @@ export function Generation({ connection }: { connection: Connection }) {
           <div className="analysis-section-heading">
             <div>
               <h2 id="games-heading">Jogos Gerados</h2>
-              <p role="status">
+              <p
+                role="status"
+                className={
+                  !running && run.games.length < run.preview.rules.quantity
+                    ? 'generation-incomplete'
+                    : undefined
+                }
+              >
                 {run.message} {int(run.games.length)} de {int(run.preview.rules.quantity)} jogos.
               </p>
             </div>
@@ -603,8 +632,7 @@ export function Generation({ connection }: { connection: Connection }) {
           </div>
           <div className="generation-body">
             <p>
-              Revisão {run.preview.revision} · algoritmo {run.preview.algorithm} · semente{' '}
-              <code>{run.preview.seed}</code>
+              Revisão {run.preview.revision} · algoritmo {run.preview.algorithm}
             </p>
             <p>
               {int(run.checked)} candidatos verificados de {int(run.space)} possíveis com as
@@ -703,8 +731,22 @@ export function Generation({ connection }: { connection: Connection }) {
                                 );
                               }}
                             />
-                            <span>
-                              <strong>{page * 30 + i + 1}.</strong> {digits(g.numbers)}
+                            <span className="generated-ticket">
+                              <strong className="generated-ticket-index">
+                                {String(page * 30 + i + 1).padStart(2, '0')}.
+                              </strong>
+                              {g.numbers.map((n, index) => (
+                                <span key={n}>
+                                  {index > 0 && ' '}
+                                  {run.preview.rules.fixed.includes(n) ? (
+                                    <strong className="generated-fixed-number" title="Dezena fixa">
+                                      {String(n).padStart(2, '0')}
+                                    </strong>
+                                  ) : (
+                                    String(n).padStart(2, '0')
+                                  )}
+                                </span>
+                              ))}
                             </span>
                           </label>
                         </td>
@@ -745,11 +787,22 @@ export function Generation({ connection }: { connection: Connection }) {
                 </table>
               </div>
               <p className="analysis-footnote">
-                MCH - <strong>Maior Coincidência Histórica</strong>
+                <strong className="generation-legend-term">MCH</strong> -{' '}
+                <strong>Maior Coincidência Histórica</strong>
+                {run.preview.rules.fixed.length > 0 && (
+                  <>
+                    {' '}
+                    ·{' '}
+                    <strong className="generated-fixed-number">
+                      Dezenas fixas em azul e negrito
+                    </strong>
+                  </>
+                )}
                 {Object.hasOwn(run.preview.rules.bounds, 'repeated') && (
                   <>
                     {' '}
-                    · Rep/Ref = <strong>Repetidas da Referência</strong>
+                    · <strong className="generation-legend-term">Rep/Ref</strong> ={' '}
+                    <strong>Repetidas da Referência</strong>
                   </>
                 )}
               </p>

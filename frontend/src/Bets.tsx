@@ -15,6 +15,7 @@ interface Bet {
   numbers: number[];
   hits: number | null;
   matched: number[];
+  missed: number[];
   actual_date: string | null;
   checked_at: string | null;
 }
@@ -136,6 +137,9 @@ export function Bets({ connection }: { connection: Connection }) {
   const [page, setPage] = useState(0);
   const [contest, setContest] = useState('');
   const [filter, setFilter] = useState('');
+  const [dateInput, setDateInput] = useState('');
+  const [dateFilter, setDateFilter] = useState('');
+  const [dates, setDates] = useState<string[]>([]);
   const [epoch, setEpoch] = useState(0);
   const [data, setData] = useState<{ total: number; rows: Bet[] } | null>(null);
   const [error, setError] = useState('');
@@ -144,17 +148,22 @@ export function Bets({ connection }: { connection: Connection }) {
     setData(null);
     setError('');
     if (online)
-      void request<{ total: number; rows: Bet[] }>(
-        `/bets?page=${page}${filter ? `&contest=${filter}` : ''}`,
+      void request<{ total: number; rows: Bet[]; dates: string[] }>(
+        `/bets?page=${page}${filter ? `&contest=${filter}` : ''}${dateFilter ? `&draw_date=${dateFilter}` : ''}`,
         { signal: controller.signal }
       )
-        .then(setData)
+        .then((result) => {
+          if (!controller.signal.aborted) {
+            setData(result);
+            setDates(result.dates);
+          }
+        })
         .catch((e) => {
           if (!controller.signal.aborted)
             setError(e instanceof Error ? e.message : 'Falha ao consultar apostas.');
         });
     return () => controller.abort();
-  }, [online, page, filter, epoch, connection.summary?.revision]);
+  }, [online, page, filter, dateFilter, epoch, connection.summary?.revision]);
   const last = Math.max(0, Math.ceil((data?.total ?? 0) / 30) - 1);
   return (
     <div className="bets-page">
@@ -168,6 +177,7 @@ export function Bets({ connection }: { connection: Connection }) {
           e.preventDefault();
           setPage(0);
           setFilter(contest);
+          setDateFilter(dateInput);
           setEpoch((n) => n + 1);
         }}
       >
@@ -181,6 +191,21 @@ export function Bets({ connection }: { connection: Connection }) {
             onChange={(e) => setContest(e.target.value)}
             placeholder="Todos"
           />
+        </label>
+        <label className="filter-field">
+          Data Prevista
+          <select
+            value={dateInput}
+            disabled={!online}
+            onChange={(e) => setDateInput(e.target.value)}
+          >
+            <option value="">Todas as Datas</option>
+            {dates.map((value) => (
+              <option key={value} value={value}>
+                {date(value)}
+              </option>
+            ))}
+          </select>
         </label>
         <button className="button button-secondary" disabled={!online}>
           Buscar Apostas
@@ -204,8 +229,8 @@ export function Bets({ connection }: { connection: Connection }) {
           </div>
           {!data.total ? (
             <p className="generation-body">
-              Nenhuma aposta registrada{filter ? ' para este concurso' : ''}. Gere os jogos,
-              selecione os que apostou e confirme o registro em Gerar Jogos.
+              Nenhuma aposta registrada{filter || dateFilter ? ' para os filtros selecionados' : ''}
+              . Gere os jogos, selecione os que apostou e confirme o registro em Gerar Jogos.
             </p>
           ) : (
             <>
@@ -232,15 +257,35 @@ export function Bets({ connection }: { connection: Connection }) {
                         <td>
                           <div className="bet-numbers">
                             {b.numbers.map((n) => (
-                              <span key={n} className={b.matched.includes(n) ? 'is-hit' : ''}>
+                              <span
+                                key={n}
+                                className={b.matched.includes(n) ? 'is-hit' : ''}
+                                aria-label={
+                                  b.hits === null
+                                    ? undefined
+                                    : `${String(n).padStart(2, '0')}: ${b.matched.includes(n) ? 'acertada' : 'não sorteada'}`
+                                }
+                              >
                                 {String(n).padStart(2, '0')}
                               </span>
                             ))}
                           </div>
                           {b.hits !== null && (
-                            <small>
-                              Acertos: {b.matched.map((n) => String(n).padStart(2, '0')).join(' ')}
-                            </small>
+                            <div className="bet-missed">
+                              <small>Sorteadas que faltaram:</small>
+                              {b.missed.length ? (
+                                <div
+                                  className="bet-numbers"
+                                  aria-label="Dezenas sorteadas que não foram apostadas"
+                                >
+                                  {b.missed.map((n) => (
+                                    <span key={n}>{String(n).padStart(2, '0')}</span>
+                                  ))}
+                                </div>
+                              ) : (
+                                <small>Nenhuma — todas as 15 foram acertadas.</small>
+                              )}
+                            </div>
                           )}
                         </td>
                         <td>{b.contest}</td>
@@ -254,9 +299,9 @@ export function Bets({ connection }: { connection: Connection }) {
                 </table>
               </div>
               <p className="generation-body">
-                Dezenas acertadas têm fundo azul; a relação também aparece em texto. Datas de
-                registro no horário de Brasília. A conferência conta coincidências, sem calcular
-                prêmios.
+                Dezenas acertadas têm fundo azul. A linha abaixo mostra as sorteadas que ficaram
+                fora do jogo. Datas de registro no horário de Brasília. A conferência conta
+                coincidências, sem calcular prêmios.
               </p>
               <div className="combo-pagination">
                 <button

@@ -20,36 +20,42 @@ for (const width of [390, 768, 1440]) {
       if (route.request().method() === 'POST') {
         saved = route.request().postDataJSON();
         await route.fulfill({ json: { added: saved!.games.length, duplicates: 0 } });
-      } else
-        await route.fulfill({
-          json: {
-            total: 2,
-            rows: [
-              {
-                id: 'fixture-1',
-                contest: 9998,
-                draw_date: '2026-12-31',
-                created_at: '2026-11-05T20:00:00Z',
-                numbers: Array.from({ length: 15 }, (_, i) => i + 1),
-                hits: 11,
-                matched: Array.from({ length: 11 }, (_, i) => i + 1),
-                actual_date: '2026-12-31',
-                checked_at: '2027-01-01T00:00:00Z',
-              },
-              {
-                id: 'fixture-2',
-                contest: 9999,
-                draw_date: '2027-01-01',
-                created_at: '2026-11-05T20:00:00Z',
-                numbers: Array.from({ length: 15 }, (_, i) => i + 1),
-                hits: null,
-                matched: [],
-                actual_date: null,
-                checked_at: null,
-              },
-            ],
-          },
-        });
+      } else {
+        const payload = {
+          dates: ['2027-01-01', '2026-12-31'],
+          total: 2,
+          rows: [
+            {
+              id: 'fixture-1',
+              contest: 9998,
+              draw_date: '2026-12-31',
+              created_at: '2026-11-05T20:00:00Z',
+              numbers: Array.from({ length: 15 }, (_, i) => i + 1),
+              hits: 11,
+              matched: Array.from({ length: 11 }, (_, i) => i + 1),
+              missed: [16, 17, 18, 19],
+              actual_date: '2026-12-31',
+              checked_at: '2027-01-01T00:00:00Z',
+            },
+            {
+              id: 'fixture-2',
+              contest: 9999,
+              draw_date: '2027-01-01',
+              created_at: '2026-11-05T20:00:00Z',
+              numbers: Array.from({ length: 15 }, (_, i) => i + 1),
+              hits: null,
+              matched: [],
+              missed: [],
+              actual_date: null,
+              checked_at: null,
+            },
+          ],
+        };
+        const drawDate = new URL(route.request().url()).searchParams.get('draw_date');
+        if (drawDate) payload.rows = payload.rows.filter((row) => row.draw_date === drawDate);
+        payload.total = payload.rows.length;
+        await route.fulfill({ json: payload });
+      }
     });
     await page.goto('http://127.0.0.1:4780/');
     await page.getByRole('button', { name: 'Gerar Jogos', exact: true }).click();
@@ -117,6 +123,13 @@ for (const width of [390, 768, 1440]) {
     await expect(page.getByRole('heading', { name: 'Confira as Regras' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Minhas Apostas', exact: true }).click();
     await expect(page.getByRole('cell', { name: '11 acertos', exact: true })).toBeVisible();
+    await expect(page.locator('.bet-missed .bet-numbers span')).toHaveText([
+      '16',
+      '17',
+      '18',
+      '19',
+    ]);
+    await expect(page.locator('.bet-missed')).toHaveCount(1);
     await expect(
       page.getByRole('cell', { name: 'Aguardando Resultado', exact: true })
     ).toBeVisible();
@@ -127,5 +140,19 @@ for (const width of [390, 768, 1440]) {
       true
     );
     await page.screenshot({ path: `.local/qa/bets-${width}.png` });
+    await expect(page.getByRole('combobox', { name: 'Data Prevista', exact: true })).toHaveValue(
+      ''
+    );
+    await page
+      .getByRole('combobox', { name: 'Data Prevista', exact: true })
+      .selectOption('2026-12-31');
+    await page.getByRole('button', { name: 'Buscar Apostas', exact: true }).click();
+    await expect(page.getByRole('cell', { name: 'Aguardando Resultado', exact: true })).toHaveCount(
+      0
+    );
+    await expect(page.getByRole('cell', { name: '11 acertos', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('combobox', { name: 'Data Prevista', exact: true }).locator('option')
+    ).toHaveCount(3);
   });
 }

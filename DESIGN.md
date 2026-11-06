@@ -66,7 +66,7 @@ A grade de classes congeladas tem contornos cinza em todas as células e dezenas
 
 ## Registro de Apostas
 
-Gerar Jogos inclui opção explícita de 9 repetidas, seletor de referência e concurso condicional; alterações invalidam revisão/saída. Seleção de apostas usa caixas na tabela e seleção de todos; confirmação pessoal só depois de consultar número/data oficiais. Minhas Apostas reutiliza tabelas compactas, filtro, paginação Início/Fim e estados reais vazio/carregando/erro. Acertos têm cor azul e lista textual, sem depender apenas da cor. Rolagem horizontal restrita à tabela, cabeçalho/rodapé fixos. Sem registro automático de apostas ao gerar jogos.
+Gerar Jogos inclui opção explícita de 9 repetidas, seletor de referência e concurso condicional; alterações invalidam revisão/saída. Seleção de apostas usa caixas na tabela e seleção de todos; confirmação pessoal só depois de consultar número/data oficiais. Minhas Apostas reutiliza tabelas compactas, filtro, paginação Início/Fim e estados reais vazio/carregando/erro. Acertos têm cor azul e identificação acessível; sorteadas ausentes do jogo aparecem em caixas na segunda linha. Rolagem horizontal restrita à tabela, cabeçalho/rodapé fixos. Sem registro automático de apostas ao gerar jogos.
 
 
 ### Quantidade e Composição da Referência
@@ -75,3 +75,18 @@ A opção de referência aceita exatamente 8, 9 ou 10 dezenas do último concurs
 
 
 O exemplo “Referência Fixa” preenche 10 jogos/últimos 30 concursos e ativa 9 dezenas fixas automáticas do último concurso da base. Quantidade/modo/concurso podem ser alterados nos controles; a marcação do modelo é removida ao personalizar esses campos. Outros exemplos restauram referência desativada para não herdar regras do modelo fixo.
+
+
+Minhas Apostas substitui a lista textual de acertos pela linha “Sorteadas que faltaram”, com caixas para as dezenas sorteadas que ficaram fora do jogo. A primeira linha mantém as 15 apostadas e os acertos em azul, com identificação acessível por dezena. GET /api/bets inclui missed (resultado menos aposta, ordenado); pendentes não mostram a linha, 15 acertos mostram “Nenhuma”. Sem gravação extra ou migração.
+
+
+Jogos Gerados mostra numeração com no mínimo dois dígitos (01, 02… 10; 100 e maiores preservados). Dezenas fixas, tanto do texto quanto do subconjunto automático, aparecem em azul e negrito, conforme as regras congeladas da geração; a legenda abaixo da tabela identifica esse destaque. Cópia/CSV continuam com dezenas sem formatação visual.
+
+
+Na geração concluída com quantidade inferior à solicitada, a mensagem de estado/quantidade aparece em vermelho e negrito. Durante a execução e nas entregas completas, a apresentação normal é mantida. As siglas MCH e Rep/Ref ficam em negrito na legenda.
+
+
+Na revisão de geração, Dezenas e Subconjunto automático começam em linhas próprias. Os filtros Quentes/Neutras/Frias ficam nos rótulos das linhas de Classes Congeladas (quantidade exata, intervalo ou — sem filtro), sem repetição acima. A semente foi removida dos resumos principais e continua em Opções de Reprodução, recolhida inicialmente, e no CSV; os cálculos permanecem iguais.
+
+
+Minhas Apostas permite filtrar por Data Prevista em lista com as datas distintas das apostas salvas, da mais recente para a mais antiga, ou Todas as Datas. Pode combinar com concurso; Buscar Apostas aplica os filtros e retorna à primeira página. API GET /api/bets aceita draw_date ISO, valida a data e retorna dates independente do filtro, além de total/rows. Sem migração. Na legenda de geração, somente as siglas MCH e Rep/Ref receberam branco e negrito.

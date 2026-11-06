@@ -23,6 +23,7 @@ for (const width of [390, 768, 1440])
     await expect(page.getByLabel('Descreva os Jogos')).toHaveValue(
       /8 pares; 7 ímpares; entre 4 e 6 primos/
     );
+    await page.locator('.generation-reproduction summary').click();
     await page.getByLabel('Semente Opcional').fill('teste-ui');
     await expect(
       page.getByRole('button', { name: 'Pares e Histórico', exact: true })

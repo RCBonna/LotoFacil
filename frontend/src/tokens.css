@@ -14,6 +14,7 @@
   --color-hover: oklch(0.28 0.014 258);
   --color-white: oklch(0.99 0 0);
   --color-success: oklch(0.78 0.1 165);
+  --color-error: oklch(0.78 0.13 25);
   --color-warning: oklch(0.83 0.11 80);
   --color-focus: oklch(0.8 0.12 253);
   --z-skip: 10;

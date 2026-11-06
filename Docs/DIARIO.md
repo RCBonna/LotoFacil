@@ -335,3 +335,41 @@
 ## 05/11/2026 — Publicação Autorizada
 
 - Usuário solicitou commit/push e desligamento do notebook após a publicação. Incluídas alterações de geração, referências 8/9/10 fixas/variáveis, registro/conferência de apostas, ajustes visuais e documentação. TypeScript, Prettier e diff conferidos novamente; validações funcionais anteriores permanecem registradas acima. Versão 2026.11.05 20:04 preservada. SQLite, backups e artefatos locais excluídos do Git.
+
+
+## 06/11/2026 — Dezenas Sorteadas que Faltaram
+
+- Substituída linha textual Acertos por caixas com as sorteadas não apostadas, conforme interpretação comunicada ao usuário. Acertos continuam azuis na primeira linha e identificados para leitores de tela. API acrescenta missed calculado dos resultados existentes, sem alterar SQLite; pendentes sem linha e 15 acertos com Nenhuma. Manual/técnica/design atualizados; instalação inalterada. Validação em andamento, sem commit/push.
+- Validação final: integração nativa isolada confirmou missed = resultado menos aposta, incluindo 5/15 acertos; demais cenários de apostas aprovados. Três testes Playwright em 390/768/1440 px passaram, incluindo pendentes sem segunda linha, caixas exatas, ausência de overflow e Axe sem violações. Captura visual conferida. Builds/TypeScript/Clippy all-targets/Rustfmt/Prettier/diff aprovados. Serviço ativo, Versão: 2026.11.06 17:38. Sem commit/push.
+
+
+## 06/11/2026 — Numeração e Destaque das Fixas
+
+- Numeração visual dos jogos com mínimo de dois dígitos e espaçamento após o índice. Fixas manuais/automáticas destacadas em azul e negrito a partir das regras congeladas da execução, com legenda; demais dezenas preservadas. Manual/design atualizados; sem mudança de cálculo, SQLite ou instalação. Impeccable aplicado; validação em andamento. Sem commit/push.
+- Validação final: builds/TypeScript/Prettier/diff aprovados. Navegador em 390/768/1440 px confirmou índices 01–10 e correspondência exata do destaque com as fixas em todos os jogos, nos modos automático e manual; sem overflow e Axe aprovado nos cenários automáticos. Captura visual conferida. Serviço ativo, Versão: 2026.11.06 17:59. Sem commit/push.
+
+
+## 06/11/2026 — Aviso de Geração Incompleta
+
+- Mensagem de execução encerrada com menos jogos que solicitado em vermelho e negrito; progresso e conclusão completa preservam apresentação normal. Criado token semântico de erro e siglas MCH/Rep/Ref em negrito na legenda. Manual/design atualizados; sem alteração de cálculo, dados ou instalação. Impeccable aplicado; validação em andamento. Sem commit/push.
+- Validação final: builds/TypeScript/Prettier/diff aprovados. Navegador em 390/768/1440 px confirmou execução parcial em vermelho, completa sem destaque vermelho, siglas em strong e Axe sem violações (incluindo contraste). Captura conferida. Serviço ativo, Versão: 2026.11.06 18:19. Sem commit/push.
+
+
+## 06/11/2026 — Revisão Compacta da Geração
+
+- Dezenas da referência e subconjunto automático em linhas próprias. Filtros quentes/neutras/frias movidos para os rótulos da tabela congelada, com intervalo/sem filtro explícitos; demais indicadores preservados. Semente continua opcional em detalhes recolhidos de reprodução e no CSV, removida dos resumos principais. Manual/design atualizados, sem mudança de instalação ou dados. Impeccable aplicado; validação em andamento. Sem commit/push.
+- Validação final: builds/TypeScript/Prettier e diff aprovados. Três testes de geração/CSV aprovados (390/768/1440), preservando reprodução. Conferência adicional nas mesmas larguras validou linhas próprias, semente recolhida, filtros exatos/intervalos/sem filtro na tabela, sem duplicação acima, sem overflow e Axe sem violações. Captura conferida. Serviço ativo, Versão: 2026.11.06 18:38. Sem commit/push.
+
+
+## 06/11/2026 — Contraste das Siglas da Legenda
+
+- Siglas MCH/Rep/Ref em branco e negrito, mantendo descrições na cor atual. Usuário também solicitou lista de datas previstas; aguardando esclarecimento do local/finalidade porque segundo print não foi anexado. Impeccable aplicado, sem commit/push.
+- Esclarecido pelo usuário: lista em Minhas Apostas para filtrar datas previstas. Adicionado seletor com datas reais distintas das apostas, opção Todas e combinação com concurso/paginação. API valida draw_date e retorna opções completas no mesmo snapshot. Sem alteração de dados/esquema; documentação atualizada.
+- Validação final: integração isolada com filtro de data/combinação/inválida aprovada; 3 testes Playwright (390/768/1440) com seleção de data e preservação da lista aprovados, incluindo Axe. Conferência adicional com as datas reais da base e captura da legenda branca concluída sem alterar apostas. Builds/TypeScript/Clippy all-targets/Rustfmt/Prettier/diff aprovados. Serviço ativo, Versão: 2026.11.06 19:32. Sem commit/push.
+
+
+## 06/11/2026 — Publicação dos Ajustes de Apostas e Geração
+
+- Usuário autorizou commit/push e atualização dos textos. Atualizados README e continuidade, corrigindo referência à publicação anterior cc4a218 e estado atual confirmado por API (3.822 concursos, revisão 7, sem lacunas/datas ausentes). Manual/técnica/design já refletem os ajustes entregues.
+- Incluídos os ajustes de apresentação de 06/11, filtro por data prevista, API correspondente e testes. TypeScript e Prettier reconferidos e aprovados; testes funcionais e Clippy/builds anteriores desta versão registrados nas respectivas entregas, sem alegar nova execução da suíte completa nesta publicação.
+- Versão funcional preservada: 2026.11.06 19:32. Nenhuma mudança de instalação/esquema. SQLite, backups, apostas pessoais e artefatos temporários não fazem parte do commit.

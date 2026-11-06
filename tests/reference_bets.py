@@ -91,6 +91,11 @@ with tempfile.TemporaryDirectory(prefix='bet-integration-',dir=ROOT) as td:
    saved=api('/bets',body);assert saved['added']==2 and saved['duplicates']==0,saved
    saved=api('/bets',body);assert saved['added']==0 and saved['duplicates']==2,saved
    bets=api('/bets');assert bets['total']==2 and all(b['hits'] is None for b in bets['rows'])
+   assert bets['dates']==[target['draw_date']]
+   assert api('/bets?draw_date='+target['draw_date'])['total']==2
+   assert api('/bets?draw_date=2000-01-01')['total']==0
+   assert api('/bets?draw_date='+target['draw_date']+'&contest=1')['total']==0
+   rejected('/bets?draw_date=2026-02-30',None,400)
    target_contest=target['contest'];result=list(range(1,16))
    j=api('/imports/file',raw=sheet(target_contest,result));j=settled('/tasks/'+j['id']);assert j['state']=='review',j
    # Discarded preview must not settle pending bets.
@@ -106,7 +111,7 @@ with tempfile.TemporaryDirectory(prefix='bet-integration-',dir=ROOT) as td:
    j=api('/imports/file',raw=sheet(target_contest,result));j=settled('/tasks/'+j['id'])
    api('/tasks/'+j['id']+'/confirm',{});j=settled('/tasks/'+j['id']);assert j['state']=='completed' and j['report']['bets_checked']==2,j
    for b in api('/bets')['rows']:
-    matched=sorted(set(b['numbers'])&set(result));assert b['hits']==len(matched) and b['matched']==matched and b['checked_at'],b
+    matched=sorted(set(b['numbers'])&set(result));assert b['hits']==len(matched) and b['matched']==matched and b['missed']==sorted(set(result)-set(b['numbers'])) and b['checked_at'],b
    assert sorted(b['hits'] for b in api('/bets')['rows'])==[5,15]
    # Duplicated import never checks the same bets twice.
    j=api('/imports/file',raw=sheet(target_contest,result));j=settled('/tasks/'+j['id']);api('/tasks/'+j['id']+'/confirm',{});j=settled('/tasks/'+j['id']);assert j['report']['bets_checked']==0
