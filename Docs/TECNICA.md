@@ -126,6 +126,8 @@ Versão do algoritmo passa a `combinadic-affine-v2`, pois a regra padrão altera
 
 `Generation.tsx` mantém `selectedExample` separado do texto. Clique no modelo carrega texto e marca índice; edição manual zera seleção. Botões descritivos usam `aria-pressed`, estilo primário e sinal visual, com mensagem de modelo ativo; semente não interfere na marcação.
 
+O botão **Análise × Estatísticas** (`selectedExample === 5`) aciona `POST /api/generation/suggest`, que calcula sobre o snapshot SQLite (janela recente de 30 concursos vs histórico geral) as faixas modais ponderadas (65% janela recente + 35% histórico geral) de `evens`, `primes`, `frame`, `fibonacci`, `repeated`, intervalo da `sum` em torno da média ponderada e equilíbrio térmico `hot`/`neutral`/`cold`. Retorna `{text, summary, window, historical_window}`, preenchendo o campo de texto com uma expressão 100% compatível com `generation::parse` e exibindo o resumo estatístico em `.generation-analysis-summary`.
+
 `Repetition.tsx` apresenta os dados `repeated` já retornados por `/analytics`, com amostras do indicador (não total de concursos). Sem endpoint/schema novos. Tabela cobre k=5..15, incluindo todos os valores solicitados 7..14; usa o histograma existente de pares com Id anterior n−1, sem ligar sorteios separados por lacunas. Na janela, o antecessor pode estar fora dela, conforme contrato anterior.
 
 Referência uniforme hipergeométrica: P(K=k)=C(15,k)·C(10,15−k)/C(25,15), k=5..15, média 9. Exatamente 9: 32,15439493875353%. Percentuais históricos usam o denominador de pares válidos; referência não é estimativa histórica nem probabilidade de premiação. Valores teóricos positivos abaixo de 0,01% recebem `<0,01`. Região de tabela rotulada e focável para rolagem por teclado.
@@ -207,3 +209,21 @@ Minhas Apostas substitui a lista textual de acertos pela linha “Sorteadas que 
 
 
 Minhas Apostas permite filtrar por Data Prevista em lista com as datas distintas das apostas salvas, da mais recente para a mais antiga, ou Todas as Datas. Pode combinar com concurso; Buscar Apostas aplica os filtros e retorna à primeira página. API GET /api/bets aceita draw_date ISO, valida a data e retorna dates independente do filtro, além de total/rows. Sem migração. Na legenda de geração, somente as siglas MCH e Rep/Ref receberam branco e negrito.
+
+A comparação de apostas é exclusivamente de frontend: reutiliza `numbers`, `matched` e `missed` já retornados por `GET /api/bets`; o resultado oficial é a união ordenada de `matched` e `missed`. A seleção fica na página atual, aceita somente apostas apuradas do mesmo concurso e é limpa ao trocar página ou filtros. Indicadores de composição são calculados localmente para cada par aposta/resultado, sem endpoint, migração ou escrita no SQLite.
+
+## Automação, Backups Online e Melhorias de Apostas
+
+- **Configuração de Rede e Seed Seguro (`backend/src/main.rs`):** O servidor lê `LOTOFACIL_HOST` (padrão `127.0.0.1`) e `LOTOFACIL_PORT` (padrão `4780`). A carga inicial automática da planilha local (`seed_default_data`) só ocorre quando `LOTOFACIL_DATA_DIR` não está definido (ou quando `LOTOFACIL_AUTO_SEED=1`), evitando popular diretórios temporários de testes isolados ou sobrescrever bases reais.
+- **Backups Online via `VACUUM INTO` (`backend/src/storage.rs`):**
+  - Na abertura do banco (`Storage::open`), caso `user_version` seja `1` ou `2`, o sistema gera automaticamente um backup `before-migration-v{versão}-*.db` na subpasta `backups/` antes de aplicar a migração para o esquema 3.
+  - `POST /api/backups` (protegido pelo cabeçalho `x-lotofacil-client: local-ui`) executa `VACUUM INTO` para gerar um snapshot consistente mesmo com o banco em modo WAL ativo, verifica `PRAGMA integrity_check` em conexão somente leitura e retém os 20 backups manuais mais recentes (`prune_manual_backups`).
+- **Resumo, Exportação e Exclusão de Apostas (`backend/src/bets.rs`):**
+  - `GET /api/bets` inclui o objeto `summary` (`total`, `pending`, `checked`, `hits_11`..`hits_15`) calculado sobre o filtro ativo (`contest` e `draw_date`), além de aceitar `export=true` (limite de até 10.000 registros) para exportação CSV completa.
+  - `POST /api/bets/delete` (`{ids: [...]}`) remove em lote transacional as apostas selecionadas (e `POST /api/bets/{id}/delete` remove por ID individual).
+  - `POST /api/generation/preview` aceita `max_historical_overlap` opcional (`10..=14`), permitindo que o seletor visual de **Coincidência Histórica Máxima** (`13` ou `14`) defina o limite sem exigir a cláusula textual, sinalizando conflito explícito caso o texto especifique outro teto diferente.
+- **Scripts de Automação e CI:**
+  - `npm run audit:deliver` (`scripts/deliver.mjs`): encerra a instância local (quando permitido), carimba `VERSION`, roda `npm run check`, `npm run format:check`, `cargo clippy --release --all-targets -- -D warnings`, `npm run build` e `npm run build:backend`.
+  - `npm run test:reference` e `npm run test:reference:all` (`scripts/run-references.mjs`): executam os oráculos Python de referência; os testes isolados (`reference_dates.py`, `reference_simulations.py`, `reference_bets.py`) usam a porta `4781` (`LOTOFACIL_PORT`), permitindo rodá-los sem parar o serviço principal na porta `4780`.
+  - `.github/workflows/ci.yml`: executa `cargo fmt --check`, `cargo clippy`, `cargo test --release`, `npm run check`, `npm run format:check` e `npm run build` em `ubuntu-latest`, contornando o bloqueio 4551 do Smart App Control no Windows para os binários de teste unitário.
+

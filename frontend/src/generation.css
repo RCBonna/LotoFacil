@@ -18,7 +18,8 @@
   font-size: 0.8125rem;
   color: var(--color-muted);
   margin: 8px 0 16px;
-  max-width: 75ch;
+  width: 100%;
+  max-width: none;
 }
 .generation-examples,
 .generation-actions {
@@ -82,11 +83,24 @@
 }
 
 .generation-form .example-status {
-  margin: 8px 0 20px;
+  margin: 8px 0 12px;
+}
+
+.generation-form .generation-analysis-summary {
+  margin: 0 0 20px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  width: 100%;
+  max-width: none;
 }
 
 .generation-classes summary {
-  color: var(--color-link);
+  color: var(--color-text);
   cursor: pointer;
   padding: 8px 0;
 }
@@ -138,7 +152,8 @@
   font-size: 0.8125rem;
   color: var(--color-muted);
   margin-top: 12px;
-  max-width: 75ch;
+  width: 100%;
+  max-width: none;
 }
 .generation-reference .analysis-filters {
   margin: 16px 0 0;
@@ -215,7 +230,18 @@
 }
 
 .generated-ticket-index {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 700;
   margin-right: 8px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.generated-ticket-index:hover {
+  color: var(--color-white);
 }
 .generated-fixed-number {
   color: var(--color-link);
@@ -247,6 +273,12 @@
   color: var(--color-muted);
   font-size: 0.75rem;
 }
+.generation-overlap-control {
+  margin: 16px 0;
+}
+.generation-overlap-control select {
+  width: min(100%, 420px);
+}
 .generation-reproduction {
   margin: 16px 0;
   font-size: 0.8125rem;
@@ -263,4 +295,118 @@
 .generation-legend-term {
   color: var(--color-white);
   font-weight: 700;
+}
+
+.caixa-ticket-dialog {
+  width: min(420px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: 20px;
+  color: var(--color-text);
+  background: var(--color-elevated);
+  border: 1px solid var(--color-control-border);
+  border-radius: 10px;
+}
+.caixa-ticket-dialog::backdrop {
+  background: oklch(0 0 0 / 0.72);
+}
+.caixa-ticket-dialog-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.caixa-ticket-dialog-heading h2 {
+  font-size: 1rem;
+}
+.caixa-ticket-dialog-heading p,
+.caixa-ticket-note {
+  margin-top: 4px;
+  font-size: 0.75rem;
+  color: var(--color-muted);
+}
+.caixa-ticket-slip {
+  overflow: hidden;
+  border: 1px solid oklch(0.62 0.07 330);
+  border-radius: 8px;
+  background: oklch(0.98 0.01 100);
+  color: oklch(0.2 0.01 260);
+}
+.caixa-ticket-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  color: var(--color-white);
+  background: oklch(0.46 0.16 325);
+}
+.caixa-ticket-brand strong {
+  font-size: 1.5rem;
+  font-style: italic;
+  letter-spacing: -0.03em;
+}
+.caixa-ticket-brand span {
+  font-size: 0.75rem;
+}
+.caixa-ticket-controls {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  background: oklch(0.91 0.015 280);
+  font-size: 0.75rem;
+}
+.caixa-ticket-controls strong {
+  color: var(--color-white);
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: oklch(0.46 0.16 325);
+}
+.caixa-ticket-slip > p {
+  margin: 16px 16px 12px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.caixa-ticket-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  padding: 0 16px 20px;
+}
+.caixa-ticket-grid span {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  min-width: 0;
+  border: 1px solid oklch(0.28 0.01 260);
+  border-radius: 50%;
+  background: var(--color-white);
+  color: oklch(0.2 0.01 260);
+  font-size: 0.875rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.caixa-ticket-grid span.is-picked {
+  color: var(--color-white);
+  border-color: oklch(0.46 0.16 325);
+  background: oklch(0.46 0.16 325);
+}
+.caixa-ticket-note {
+  max-width: 50ch;
+}
+@media (max-width: 640px) {
+  .caixa-ticket-dialog {
+    padding: 16px;
+  }
+  .caixa-ticket-grid {
+    gap: 8px;
+    padding: 0 12px 16px;
+  }
+  .caixa-ticket-brand,
+  .caixa-ticket-controls {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
 }

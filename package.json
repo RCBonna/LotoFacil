@@ -19,7 +19,10 @@
     "start": "node scripts/backend.mjs run --release",
     "check": "npm run check --workspace frontend",
     "test:backend": "node scripts/backend.mjs test --release",
+    "test:reference": "node scripts/run-references.mjs",
+    "test:reference:all": "node scripts/run-references.mjs --all",
     "test:e2e": "playwright test",
+    "audit:deliver": "node scripts/deliver.mjs",
     "format": "prettier --write frontend/src frontend/vite.config.ts scripts tests playwright.config.ts",
     "format:check": "prettier --check frontend/src frontend/vite.config.ts scripts tests playwright.config.ts"
   },

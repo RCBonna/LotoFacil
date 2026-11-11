@@ -4,7 +4,11 @@ use sqlx::{
     Row, SqliteConnection, SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
 };
-use std::{collections::BTreeMap, path::Path, time::Duration};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 use tokio_util::sync::CancellationToken;
 
 const COLUMNS: &str =
@@ -13,6 +17,15 @@ const COLUMNS: &str =
 #[derive(Clone)]
 pub struct Storage {
     pub pool: SqlitePool,
+    pub path: PathBuf,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct BackupInfo {
+    pub filename: String,
+    pub bytes: u64,
+    pub total_results: i64,
+    pub total_bets: i64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -45,6 +58,23 @@ impl Storage {
                 "Banco pertence a uma versão mais recente da aplicação.".into(),
             ));
         }
+        if (1..3).contains(&schema)
+            && let Some(parent) = path.parent()
+        {
+            let backup_dir = parent.join("backups");
+            if std::fs::create_dir_all(&backup_dir).is_ok() {
+                let stamp = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_millis())
+                    .unwrap_or(0);
+                let backup_file =
+                    backup_dir.join(format!("auto-pre-schema-v3-from-v{schema}-{stamp}.db"));
+                let _ = sqlx::query("VACUUM INTO ?")
+                    .bind(backup_file.to_string_lossy().as_ref())
+                    .execute(&pool)
+                    .await;
+            }
+        }
         let mut tx = pool.begin().await?;
         sqlx::raw_sql(include_str!("schema.sql"))
             .execute(&mut *tx)
@@ -58,7 +88,10 @@ impl Storage {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
-        Ok(Self { pool })
+        Ok(Self {
+            pool,
+            path: path.to_path_buf(),
+        })
     }
 
     pub async fn all(&self) -> Result<BTreeMap<i64, Draw>, sqlx::Error> {
@@ -190,6 +223,93 @@ impl Storage {
         }
         tx.commit().await.map_err(db_error)?;
         Ok(report)
+    }
+
+    pub async fn create_backup(&self, label: &str) -> Result<BackupInfo, String> {
+        let parent = self
+            .path
+            .parent()
+            .ok_or_else(|| "Diretório do banco SQLite inválido.".to_string())?;
+        let backup_dir = parent.join("backups");
+        std::fs::create_dir_all(&backup_dir)
+            .map_err(|_| "Não foi possível criar a pasta de backups.".to_string())?;
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let safe_label: String = label
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .take(24)
+            .collect();
+        let prefix = if safe_label.is_empty() {
+            "manual"
+        } else {
+            &safe_label
+        };
+        let filename = format!("lotofacil-{prefix}-{stamp}.db");
+        let backup_path = backup_dir.join(&filename);
+        sqlx::query("VACUUM INTO ?")
+            .bind(backup_path.to_string_lossy().as_ref())
+            .execute(&self.pool)
+            .await
+            .map_err(db_error)?;
+        let verify_options = SqliteConnectOptions::new()
+            .filename(&backup_path)
+            .read_only(true);
+        let verify_pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(verify_options)
+            .await
+            .map_err(db_error)?;
+        let integrity: String = sqlx::query_scalar("PRAGMA integrity_check")
+            .fetch_one(&verify_pool)
+            .await
+            .map_err(db_error)?;
+        let total_results: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM results")
+            .fetch_one(&verify_pool)
+            .await
+            .map_err(db_error)?;
+        let total_bets: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bets")
+            .fetch_one(&verify_pool)
+            .await
+            .map_err(db_error)?;
+        verify_pool.close().await;
+        if integrity != "ok" {
+            let _ = std::fs::remove_file(&backup_path);
+            return Err("Verificação de integridade do backup falhou.".into());
+        }
+        let bytes = std::fs::metadata(&backup_path)
+            .map(|m| m.len())
+            .unwrap_or(0);
+        prune_manual_backups(&backup_dir, 20);
+        Ok(BackupInfo {
+            filename,
+            bytes,
+            total_results,
+            total_bets,
+        })
+    }
+}
+
+fn prune_manual_backups(backup_dir: &Path, keep: usize) {
+    let Ok(entries) = std::fs::read_dir(backup_dir) else {
+        return;
+    };
+    let mut manual_files: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok().map(|entry| entry.path()))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|name| name.starts_with("lotofacil-manual-") && name.ends_with(".db"))
+        })
+        .collect();
+    manual_files.sort();
+    if manual_files.len() > keep {
+        let remove_count = manual_files.len() - keep;
+        for old in manual_files.into_iter().take(remove_count) {
+            let _ = std::fs::remove_file(old);
+        }
     }
 }
 

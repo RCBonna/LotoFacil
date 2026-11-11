@@ -1,8 +1,8 @@
 """Referência independente de interseções entre concursos consecutivos."""
-import json,math
+import json,math,os
 from collections import Counter
 from urllib.request import urlopen
-BASE='http://127.0.0.1:4780/api'
+BASE=os.environ.get('LOTOFACIL_API_URL','http://127.0.0.1:4780/api')
 def api(path):
  with urlopen(BASE+path,timeout=15) as r:return json.load(r)
 summary=api('/status')['summary'];history={d['contest']:set(d['numbers']) for page in range(math.ceil(summary['total']/30)) for d in api('/results?page='+str(page))['rows']}

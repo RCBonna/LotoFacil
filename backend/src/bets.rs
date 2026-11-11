@@ -7,9 +7,9 @@ use crate::{
 };
 use axum::{
     Json, Router,
-    extract::{Query, State},
+    extract::{Path, Query, State},
     http::StatusCode,
-    routing::get,
+    routing::{get, post},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -40,6 +40,64 @@ pub fn router() -> Router<Jobs> {
     Router::new()
         .route("/bets", get(list).post(save))
         .route("/bets/next", get(next))
+        .route("/bets/delete", post(delete_bets))
+        .route("/bets/{id}/delete", post(delete_bet))
+}
+
+#[derive(Deserialize)]
+struct DeleteBatch {
+    ids: Vec<String>,
+}
+
+async fn delete_bets(State(jobs): State<Jobs>, Json(input): Json<DeleteBatch>) -> ApiResult<Value> {
+    if input.ids.is_empty()
+        || input.ids.len() > 1_000
+        || input
+            .ids
+            .iter()
+            .any(|id| id.trim().is_empty() || id.len() > 100)
+    {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_BET_IDS",
+            "Selecione entre 1 e 1.000 apostas válidas para excluir.",
+        ));
+    }
+    let mut tx = jobs.storage.pool.begin().await.map_err(db_error)?;
+    let mut deleted = 0u64;
+    for id in &input.ids {
+        let result = sqlx::query("DELETE FROM bets WHERE id=?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+        deleted += result.rows_affected();
+    }
+    tx.commit().await.map_err(db_error)?;
+    Ok(Json(json!({"deleted": deleted})))
+}
+
+async fn delete_bet(State(jobs): State<Jobs>, Path(id): Path<String>) -> ApiResult<Value> {
+    if id.trim().is_empty() || id.len() > 100 {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_BET_ID",
+            "Identificador de aposta inválido.",
+        ));
+    }
+    let result = sqlx::query("DELETE FROM bets WHERE id=?")
+        .bind(&id)
+        .execute(&jobs.storage.pool)
+        .await
+        .map_err(db_error)?;
+    if result.rows_affected() == 0 {
+        return Err(error(
+            StatusCode::NOT_FOUND,
+            "BET_NOT_FOUND",
+            "Aposta não encontrada no SQLite.",
+        ));
+    }
+    Ok(Json(json!({"deleted": true, "id": id})))
 }
 async fn official_next() -> Result<NextContest, (StatusCode, Json<crate::ApiError>)> {
     Caixa::new()
@@ -118,6 +176,7 @@ struct List {
     page: Option<usize>,
     contest: Option<i64>,
     draw_date: Option<String>,
+    export: Option<bool>,
 }
 async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<Value> {
     let page = query.page.unwrap_or(0);
@@ -140,8 +199,16 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
         ));
     }
     let mut tx = jobs.storage.pool.begin().await.map_err(db_error)?;
-    let total: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM bets WHERE (? IS NULL OR contest=?) AND (? IS NULL OR draw_date=?)",
+    let stats_row = sqlx::query(
+        "SELECT COUNT(*) total,
+                COUNT(*) FILTER (WHERE hits IS NULL) pending,
+                COUNT(*) FILTER (WHERE hits IS NOT NULL) checked,
+                COUNT(*) FILTER (WHERE hits = 11) h11,
+                COUNT(*) FILTER (WHERE hits = 12) h12,
+                COUNT(*) FILTER (WHERE hits = 13) h13,
+                COUNT(*) FILTER (WHERE hits = 14) h14,
+                COUNT(*) FILTER (WHERE hits = 15) h15
+         FROM bets WHERE (? IS NULL OR contest=?) AND (? IS NULL OR draw_date=?)",
     )
     .bind(query.contest)
     .bind(query.contest)
@@ -150,8 +217,29 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
     .fetch_one(&mut *tx)
     .await
     .map_err(db_error)?;
+    let total: i64 = stats_row.try_get("total").map_err(db_error)?;
+    let summary = json!({
+        "total": total,
+        "pending": stats_row.try_get::<i64, _>("pending").map_err(db_error)?,
+        "checked": stats_row.try_get::<i64, _>("checked").map_err(db_error)?,
+        "hits_11": stats_row.try_get::<i64, _>("h11").map_err(db_error)?,
+        "hits_12": stats_row.try_get::<i64, _>("h12").map_err(db_error)?,
+        "hits_13": stats_row.try_get::<i64, _>("h13").map_err(db_error)?,
+        "hits_14": stats_row.try_get::<i64, _>("h14").map_err(db_error)?,
+        "hits_15": stats_row.try_get::<i64, _>("h15").map_err(db_error)?,
+    });
+    let limit: i64 = if query.export.unwrap_or(false) {
+        10_000
+    } else {
+        30
+    };
+    let offset: i64 = if query.export.unwrap_or(false) {
+        0
+    } else {
+        (page * 30) as i64
+    };
     let sql = format!(
-        "SELECT b.*,r.draw_date actual_date,({}) result_mask FROM bets b LEFT JOIN results r ON r.contest=b.contest WHERE (? IS NULL OR b.contest=?) AND (? IS NULL OR b.draw_date=?) ORDER BY b.contest DESC,b.created_at DESC,b.id LIMIT 30 OFFSET ?",
+        "SELECT b.*,r.draw_date actual_date,({}) result_mask FROM bets b LEFT JOIN results r ON r.contest=b.contest WHERE (? IS NULL OR b.contest=?) AND (? IS NULL OR b.draw_date=?) ORDER BY b.contest DESC,b.created_at DESC,b.id LIMIT ? OFFSET ?",
         result_mask()
     );
     let records = sqlx::query(&sql)
@@ -159,7 +247,8 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
         .bind(query.contest)
         .bind(query.draw_date.as_deref())
         .bind(query.draw_date.as_deref())
-        .bind((page * 30) as i64)
+        .bind(limit)
+        .bind(offset)
         .fetch_all(&mut *tx)
         .await
         .map_err(db_error)?;
@@ -192,5 +281,7 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
             .await
             .map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
-    Ok(Json(json!({"total":total,"rows":rows,"dates":dates})))
+    Ok(Json(
+        json!({"total":total,"rows":rows,"dates":dates,"summary":summary}),
+    ))
 }

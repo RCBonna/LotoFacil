@@ -53,6 +53,8 @@ export function Results({
   const [contest, setContest] = useState<number | undefined>();
   const [page, setPage] = useState(0);
   const [selectedDraw, setSelectedDraw] = useState<Draw | null>(null);
+  const [backingUp, setBackingUp] = useState(false);
+  const [backupNotice, setBackupNotice] = useState('');
   const board = useRef<HTMLElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const mounted = useRef(true);
@@ -210,6 +212,33 @@ export function Results({
     }
   }
 
+  async function createBackup() {
+    setError('');
+    setBackupNotice('');
+    setBackingUp(true);
+    try {
+      const info = await request<{
+        filename: string;
+        bytes: number;
+        total_results: number;
+        total_bets: number;
+      }>('/backups', {
+        method: 'POST',
+        signal: AbortSignal.timeout(15000),
+      });
+      if (mounted.current) {
+        setBackupNotice(
+          `Backup consistente gravado em backups/${info.filename} (${number(info.total_results)} concursos e ${number(info.total_bets)} apostas).`
+        );
+      }
+    } catch (cause) {
+      if (mounted.current)
+        setError(cause instanceof Error ? cause.message : 'Falha ao criar backup.');
+    } finally {
+      if (mounted.current) setBackingUp(false);
+    }
+  }
+
   return (
     <>
       <div className="results-actions">
@@ -229,6 +258,15 @@ export function Results({
           >
             <ArrowUpFromLine size={15} />
             Importar Planilha
+          </button>
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={!online || busy || backingUp}
+            onClick={() => void createBackup()}
+          >
+            <Database size={15} />
+            {backingUp ? 'Criando Backup…' : 'Criar Backup Agora'}
           </button>
           <input
             ref={input}
@@ -280,6 +318,11 @@ export function Results({
         Última importação confirmada: <strong>{importDate(summary?.last_import_at)}</strong>
         {summary?.last_import_at && <span> · horário de Brasília</span>}
       </p>
+      {backupNotice && (
+        <p className="last-import" aria-live="polite">
+          <strong>{backupNotice}</strong>
+        </p>
+      )}
       {!!summary?.dates_missing && (
         <p className="date-note">
           {number(summary.dates_missing)} concursos ainda sem data. Use Atualizar Resultados para

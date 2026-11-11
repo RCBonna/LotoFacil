@@ -4,9 +4,7 @@ Simulador local e ferramenta de análise estatística da Lotofácil, em constru�
 
 ## Estado Atual
 
-Etapa 4: dados em SQLite e análises por histórico completo, últimos 30, quantidade personalizada e intervalo de concursos. Frequências, atrasos, pares/ímpares, primos, moldura/miolo, Fibonacci, soma, sequências, repetições e distribuição no volante, com comparação de janelas. Cabeçalho/rodapé fixos e versão de auditoria no rodapé.
-
-A carga oficial de 26/10/2026 incluiu 3.813 concursos, sem lacunas. **Combinações e geração de jogos ainda serão implementadas.** A planilha em `Docs` permanece intacta.
+Etapas 1 a 7 e extensão de Apostas implementadas: dados em SQLite (esquema 3 com datas de sorteio e registro/conferência de apostas), análises por janela histórica, combinações de 2 a 15 dezenas, geração de jogos por texto com regras verificáveis e simulações retrospectivas com referência aleatória pareada. Cabeçalho/rodapé fixos e versão de auditoria no rodapé. A planilha de referência em `Docs` permanece intacta.
 
 ## Iniciar
 
@@ -33,6 +31,8 @@ Antes de uma nova entrega para auditoria, encerre o serviço, execute `npm run v
 - [Diário do Projeto](Docs/DIARIO.md)
 - [Estado Atual e Continuidade](Docs/CONTINUIDADE.md)
 - [Assinatura de Código e Bloqueio do Windows](Docs/ASSINATURA-DE-CODIGO.md)
+- [Avaliação, Melhorias e Automações](Docs/MELHORIAS-E-AUTOMACOES.md)
+- [Diagnóstico e Adaptação para Servidor Linux](Docs/SERVIDOR-LINUX.md)
 - [Contexto do Produto](PRODUCT.md) e [Sistema Visual](DESIGN.md)
 
 Frequência passada não é garantia de resultado futuro. O produto não realiza apostas nem integra pagamentos.
@@ -63,4 +63,4 @@ Gerar Jogos permite exatamente 9 dezenas de um concurso de referência (último 
 
 ## Ajustes de Geração e Acompanhamento
 
-Minhas Apostas permite filtrar por Data Prevista em uma lista das datas salvas, além de mostrar em caixas as sorteadas que faltaram. Na geração, fixas ficam destacadas, entregas parciais aparecem em vermelho e a revisão reúne filtros de classes na tabela congelada. Reprodução por semente continua disponível nas opções recolhidas e no CSV. Consulte o Manual do Usuário para os controles e o Diário para as validações de cada entrega.
+Minhas Apostas permite filtrar por Data Prevista em uma lista das datas salvas, mostrar em caixas as sorteadas que faltaram e comparar apostas apuradas de um mesmo concurso com o resultado oficial. Na geração, fixas ficam destacadas, entregas parciais aparecem em vermelho e a revisão reúne filtros de classes na tabela congelada. Reprodução por semente continua disponível nas opções recolhidas e no CSV. Consulte o Manual do Usuário para os controles e o Diário para as validações de cada entrega.

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { request } from './api';
 import { RegisterBets } from './Bets';
@@ -23,6 +23,12 @@ interface Preview {
   classes: string[];
   reference: { contest: number; numbers: number[] } | null;
   reference_selection?: { count: number; mode: 'variable' | 'fixed'; fixed: number[] } | null;
+}
+interface Suggestion {
+  text: string;
+  summary: string;
+  window: WindowInfo;
+  historical_window: WindowInfo;
 }
 interface Game {
   numbers: number[];
@@ -99,15 +105,20 @@ export function Generation({ connection }: { connection: Connection }) {
   const [referenceCount, setReferenceCount] = useState(9);
   const [repeatMode, setRepeatMode] = useState<'variable' | 'fixed'>('variable');
   const [referenceContest, setReferenceContest] = useState('');
+  const [maxOverlap, setMaxOverlap] = useState<'auto' | 13 | 14>('auto');
   const [selectedGames, setSelectedGames] = useState<number[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [run, setRun] = useState<Run | null>(null);
   const [busy, setBusy] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
+  const [analysisSummary, setAnalysisSummary] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [epoch, setEpoch] = useState(0);
   const [followRun, setFollowRun] = useState(true);
   const [page, setPage] = useState(0);
+  const [ticket, setTicket] = useState<{ index: number; numbers: number[] } | null>(null);
+  const ticketDialog = useRef<HTMLDialogElement>(null);
   const online = connection.state === 'online';
   const running = run?.state === 'running';
   useEffect(() => {
@@ -133,6 +144,12 @@ export function Generation({ connection }: { connection: Connection }) {
       clearTimeout(timer);
     };
   }, [online, epoch, followRun]);
+  useEffect(() => {
+    const dialog = ticketDialog.current;
+    if (!dialog) return;
+    if (ticket && !dialog.open) dialog.showModal();
+    if (!ticket && dialog.open) dialog.close();
+  }, [ticket]);
   function resetSteps() {
     setSelectedGames([]);
     setFollowRun(false);
@@ -141,11 +158,41 @@ export function Generation({ connection }: { connection: Connection }) {
     setPreview(null);
     setNotice('');
     setError('');
+    setTicket(null);
   }
   function edit(value: string) {
     setSelectedExample(null);
+    setAnalysisSummary('');
     setText(value);
     resetSteps();
+  }
+  async function suggestFromAnalysis() {
+    resetSteps();
+    setSuggesting(true);
+    setError('');
+    try {
+      const s = await request<Suggestion>('/generation/suggest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ quantity: 10, window_count: 30 }),
+      });
+      setText(s.text);
+      setAnalysisSummary(s.summary);
+      setUseReference(false);
+      setReferenceCount(9);
+      setRepeatMode('variable');
+      setReferenceMode('latest');
+      setReferenceContest('');
+      setMaxOverlap('auto');
+      setSelectedExample(5);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao sintetizar regras pelas análises.');
+    } finally {
+      setSuggesting(false);
+    }
+  }
+  function openTicket(index: number, numbers: number[]) {
+    setTicket({ index, numbers });
   }
   async function interpret(e: FormEvent) {
     e.preventDefault();
@@ -165,6 +212,7 @@ export function Generation({ connection }: { connection: Connection }) {
             repeat_mode: repeatMode,
             reference_contest:
               useReference && referenceMode === 'contest' ? Number(referenceContest) : null,
+            max_historical_overlap: maxOverlap === 'auto' ? null : maxOverlap,
           }),
         })
       );
@@ -288,12 +336,22 @@ export function Generation({ connection }: { connection: Connection }) {
           antes de gerar.
         </p>
         <div className="generation-examples">
+          <button
+            type="button"
+            className={`button ${selectedExample === 5 ? 'button-primary' : 'button-secondary'}`}
+            aria-pressed={selectedExample === 5}
+            disabled={!online || busy || running || suggesting}
+            onClick={() => void suggestFromAnalysis()}
+          >
+            {selectedExample === 5 && <span aria-hidden="true">✓</span>}
+            {suggesting ? 'Analisando…' : 'Análise × Estatísticas'}
+          </button>
           {examples.map((example, i) => (
             <button
               type="button"
               className={`button ${selectedExample === i ? 'button-primary' : 'button-secondary'}`}
               aria-pressed={selectedExample === i}
-              disabled={busy || running}
+              disabled={busy || running || suggesting}
               key={example}
               onClick={() => {
                 edit(example);
@@ -302,6 +360,7 @@ export function Generation({ connection }: { connection: Connection }) {
                 setRepeatMode(i === 4 ? 'fixed' : 'variable');
                 setReferenceMode('latest');
                 setReferenceContest('');
+                setMaxOverlap('auto');
                 setSelectedExample(i);
               }}
             >
@@ -313,8 +372,13 @@ export function Generation({ connection }: { connection: Connection }) {
         <p className="example-status" role="status">
           {selectedExample == null
             ? 'Nenhum modelo selecionado.'
-            : `Modelo selecionado: ${exampleLabels[selectedExample]}.`}
+            : `Modelo selecionado: ${selectedExample === 5 ? 'Análise × Estatísticas' : exampleLabels[selectedExample]}.`}
         </p>
+        {analysisSummary && (
+          <p className="generation-analysis-summary" role="status">
+            {analysisSummary}
+          </p>
+        )}
         <fieldset className="generation-reference" disabled={busy || running}>
           <legend>Repetição de um Concurso</legend>
           <label className="bet-confirmation">
@@ -402,6 +466,25 @@ export function Generation({ connection }: { connection: Connection }) {
             impedir a geração.
           </p>
         </fieldset>
+        <div className="analysis-filters generation-overlap-control">
+          <label className="filter-field">
+            Coincidência Histórica Máxima
+            <select
+              value={String(maxOverlap)}
+              disabled={busy || running}
+              onChange={(e) => {
+                const v = e.target.value;
+                setMaxOverlap(v === 'auto' ? 'auto' : (Number(v) as 13 | 14));
+                setSelectedExample(null);
+                resetSteps();
+              }}
+            >
+              <option value="auto">Padrão (14 dezenas ou conforme o texto)</option>
+              <option value="14">No máximo 14 dezenas (excluir já sorteados)</option>
+              <option value="13">No máximo 13 dezenas (excluir 14 e 15 em comum)</option>
+            </select>
+          </label>
+        </div>
         <details className="generation-reproduction">
           <summary>Opções de Reprodução</summary>
           <p>
@@ -732,9 +815,19 @@ export function Generation({ connection }: { connection: Connection }) {
                               }}
                             />
                             <span className="generated-ticket">
-                              <strong className="generated-ticket-index">
+                              <button
+                                type="button"
+                                className="generated-ticket-index"
+                                aria-label={`Abrir volante do jogo ${page * 30 + i + 1}`}
+                                title="Abrir volante para preenchimento na Caixa"
+                                onClick={(event) => {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                  openTicket(page * 30 + i + 1, g.numbers);
+                                }}
+                              >
                                 {String(page * 30 + i + 1).padStart(2, '0')}.
-                              </strong>
+                              </button>
                               {g.numbers.map((n, index) => (
                                 <span key={n}>
                                   {index > 0 && ' '}
@@ -881,6 +974,57 @@ export function Generation({ connection }: { connection: Connection }) {
         Jogos simulados, sem registro de aposta na Caixa. Frequências e filtros não aumentam a
         probabilidade teórica de uma combinação específica.
       </p>
+      <dialog
+        className="caixa-ticket-dialog"
+        ref={ticketDialog}
+        aria-labelledby="caixa-ticket-heading"
+        onClose={() => setTicket(null)}
+      >
+        {ticket && (
+          <>
+            <div className="caixa-ticket-dialog-heading">
+              <div>
+                <h2 id="caixa-ticket-heading">Jogo {String(ticket.index).padStart(2, '0')}</h2>
+                <p>Referência para marcar as dezenas no app da Caixa.</p>
+              </div>
+              <button
+                className="button button-secondary button-compact"
+                onClick={() => ticketDialog.current?.close()}
+              >
+                Fechar
+              </button>
+            </div>
+            <div className="caixa-ticket-slip" aria-label={`Volante do jogo ${ticket.index}`}>
+              <div className="caixa-ticket-brand">
+                <strong>lotofácil</strong>
+                <span>Jogo {String(ticket.index).padStart(2, '0')}</span>
+              </div>
+              <div className="caixa-ticket-controls">
+                <strong>15 números</strong>
+                <span>Selecione no app Caixa</span>
+              </div>
+              <p>Selecione os números:</p>
+              <div className="caixa-ticket-grid">
+                {Array.from({ length: 25 }, (_, index) => {
+                  const number = index + 1;
+                  return (
+                    <span
+                      className={ticket.numbers.includes(number) ? 'is-picked' : ''}
+                      key={number}
+                    >
+                      {String(number).padStart(2, '0')}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+            <p className="caixa-ticket-note">
+              As dezenas em magenta são as 15 deste jogo. Este volante é apenas uma referência e não
+              envia nem confirma aposta na Caixa.
+            </p>
+          </>
+        )}
+      </dialog>
     </div>
   );
 }

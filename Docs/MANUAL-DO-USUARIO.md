@@ -126,7 +126,18 @@ A reprodução agora também depende do mesmo histórico completo, além das reg
 
 ## Modelos de Texto e Seleção
 
-Os botões agora descrevem o conteúdo: **Quentes e Frias**, **Fixas e Primos**, **Fibonacci e Soma** e **Pares e Histórico**. Ao clicar, o botão fica destacado e com marca de seleção; a mensagem abaixo identifica o modelo ativo. Selecionar outro modelo transfere a marcação. Ao editar o texto, todos ficam sem marcação, mesmo se você voltar a digitar o texto original. Alterar somente a semente não remove a seleção do modelo.
+Os botões descrevem o conteúdo, começando por **Análise × Estatísticas** (1º botão da lista), seguido de **Quentes e Frias**, **Fixas e Primos**, **Fibonacci e Soma**, **Pares e Histórico** e **Referência Fixa**. Ao clicar, o botão fica destacado e com marca de seleção; a mensagem abaixo identifica o modelo ativo. Selecionar outro modelo transfere a marcação. Ao editar o texto, todos ficam sem marcação, mesmo se você voltar a digitar o texto original. Alterar somente a semente não remove a seleção do modelo.
+
+### Modelo Dinâmico: Análise × Estatísticas
+
+Ao clicar em **Análise × Estatísticas**, o sistema avalia em tempo real as estatísticas da **janela recente** (últimos 30 concursos disponíveis) combinadas com o **histórico geral** no SQLite e gera automaticamente um texto de regras compatível com o interpretador local, contemplando:
+
+- **Classes térmicas (Quentes / Neutras / Frias):** faixas em torno da composição média observada nos sorteios da janela recente, garantindo que os intervalos permitam somar 15 dezenas.
+- **Pares, Primos, Moldura, Fibonacci e Repetidas:** faixas modais ponderadas entre a distribuição percentual recente (peso 65%) e a distribuição histórica geral (peso 35%).
+- **Soma das Dezenas:** intervalo centrado na média ponderada entre a janela recente e o histórico completo.
+- **Coincidência Histórica:** teto padrão de no máximo 14 dezenas em comum com qualquer concurso do histórico.
+
+Logo abaixo dos botões de modelo, um quadro informativo resume os números apurados na síntese (concursos avaliados, revisão da base, médias da soma e faixas modais). O texto gerado pode ser livremente editado antes de clicar em **Interpretar Texto**. Trata-se de uma síntese descritiva do histórico para experimentação e não altera a equiprobabilidade dos sorteios futuros.
 
 ## Repetição entre Concursos Consecutivos
 
@@ -244,3 +255,21 @@ Na revisão de geração, Dezenas e Subconjunto automático começam em linhas p
 
 
 Minhas Apostas permite filtrar por Data Prevista em lista com as datas distintas das apostas salvas, da mais recente para a mais antiga, ou Todas as Datas. Pode combinar com concurso; Buscar Apostas aplica os filtros e retorna à primeira página. API GET /api/bets aceita draw_date ISO, valida a data e retorna dates independente do filtro, além de total/rows. Sem migração. Na legenda de geração, somente as siglas MCH e Rep/Ref receberam branco e negrito.
+
+### Comparar Apostas Conferidas
+
+Em **Minhas Apostas**, marque uma ou mais apostas já apuradas do mesmo concurso e use **Comparar Apostas**. O painel abaixo da tabela mostra, para cada aposta, seu volante e o volante do resultado oficial: verde identifica acertos e vermelho identifica dezenas apostadas que não foram sorteadas. Abaixo, confira as dezenas divergentes e pares, ímpares, primos, moldura, miolo, Fibonacci e soma dos dois jogos. Apostas pendentes não podem ser selecionadas. A comparação é apenas uma conferência e não calcula prêmios.
+
+### Volante para Preenchimento no App Caixa
+
+Em **Gerar Jogos**, clique no número do jogo, como **01** ou **02**, para abrir um volante de referência. As 15 dezenas daquele jogo aparecem preenchidas em magenta na grade de seis colunas, facilitando a marcação manual no aplicativo da Caixa. Abrir esse volante não seleciona o jogo para registro, não envia dados e não comprova uma aposta.
+
+### Backup Online, Resumo, Exportação e Exclusão de Apostas
+
+- **Criar Backup Agora (Resultados):** Na tela **Resultados**, o botão **Criar Backup Agora** gera um snapshot consistente do banco SQLite usando `VACUUM INTO` (sem precisar parar o serviço), valida a integridade (`PRAGMA integrity_check`) e grava o arquivo em `%LOCALAPPDATA%/LotoFacil/backups/` (mantendo os 20 backups manuais mais recentes).
+- **Resumo de Apostas (Minhas Apostas):** Quando há apostas registradas, uma faixa de resumo exibe as contagens consolidando **Total**, **Aguardando**, **Conferidas** e as faixas de **11 a 15 acertos** para o filtro ativo.
+- **Exportar CSV (Minhas Apostas):** O botão **Exportar CSV** no cabeçalho de **Apostas Registradas** baixa todas as apostas correspondentes ao filtro atual em formato CSV (UTF-8 com BOM e proteção contra injeção de fórmulas).
+- **Exclusão Múltipla em Dois Passos (Minhas Apostas):** A coluna **Selecionar** marca apostas tanto para **Comparar** (quando todas as selecionadas já estão conferidas e pertencem ao mesmo concurso) quanto para **Excluir** (qualquer aposta, inclusive pendentes ou de concursos diferentes). Ao selecionar uma ou mais apostas, o botão **Excluir (N)** ao lado de **Comparar** fica habilitado; clique nele e depois em **Confirmar Exclusão (N)** (ou **Cancelar**).
+- **Termômetro de Ondas e Fogos de 15 Acertos (Minhas Apostas):** À direita das dezenas jogadas (entre **Dezenas Jogadas** e **Concurso**), um ícone de ondas voltado para a direita (-90°) exibe a escala térmica de acertos de **8 a 14** (do azul frio no ponto inicial, passando por ciano, verde, amarelo, âmbar e laranja até o vermelho-magenta quente em 14 acertos). Em apostas pendentes, as ondas permanecem neutras; ao atingir **15 acertos**, o ícone muda para uma animação comemorativa de fogos de artifício.
+- **Coincidência Histórica Máxima (Gerar Jogos):** Além da instrução por texto, o seletor **Coincidência Histórica Máxima** permite escolher diretamente **Padrão (14 dezenas ou conforme o texto)**, **No máximo 14 dezenas (excluir já sorteados)** ou **No máximo 13 dezenas (excluir 14 e 15 em comum)** sem precisar digitar a cláusula longa no pedido.
+

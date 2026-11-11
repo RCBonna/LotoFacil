@@ -155,6 +155,13 @@ async fn confirm(State(jobs): State<Jobs>, Path(id): Path<String>) -> ApiResult<
 async fn cancel(State(jobs): State<Jobs>, Path(id): Path<String>) -> ApiResult<jobs::Job> {
     jobs.cancel(&id).await.map(Json).map_err(conflict)
 }
+async fn create_backup(State(jobs): State<Jobs>) -> ApiResult<storage::BackupInfo> {
+    jobs.storage
+        .create_backup("manual")
+        .await
+        .map(Json)
+        .map_err(|m| error(StatusCode::INTERNAL_SERVER_ERROR, "BACKUP_ERROR", m))
+}
 
 async fn local_request(request: Request, next: Next) -> Response {
     if !matches!(
@@ -210,6 +217,7 @@ pub fn app(frontend: PathBuf, jobs: Jobs) -> Router {
         .route("/tasks/{id}", get(task))
         .route("/tasks/{id}/confirm", post(confirm))
         .route("/tasks/{id}/cancel", post(cancel))
+        .route("/backups", post(create_backup))
         .fallback(|| async {
             error(
                 StatusCode::NOT_FOUND,

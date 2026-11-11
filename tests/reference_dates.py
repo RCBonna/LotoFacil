@@ -3,8 +3,9 @@ import os,sqlite3,tempfile,subprocess,time,json,io,datetime
 from pathlib import Path
 from urllib.request import Request,urlopen
 from openpyxl import Workbook
-ROOT=Path(os.environ['LOCALAPPDATA'])/'LotoFacil'
-BASE='http://127.0.0.1:4780/api'
+ROOT=Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.local'/'share')))/'LotoFacil'
+PORT=os.environ.get('LOTOFACIL_PORT','4780')
+BASE=os.environ.get('LOTOFACIL_API_URL',f'http://127.0.0.1:{PORT}/api')
 def api(path,body=None,raw=None):
  data=raw if raw is not None else json.dumps(body).encode() if body is not None else None
  req=Request(BASE+path,data=data,headers={'x-lotofacil-client':'local-ui','Content-Type':'application/octet-stream' if raw is not None else 'application/json'})
@@ -26,9 +27,10 @@ with tempfile.TemporaryDirectory(prefix='date-integration-',dir=ROOT) as td:
  c.executescript('CREATE TABLE results(contest INTEGER PRIMARY KEY,'+','.join('n%02d INTEGER NOT NULL'%i for i in range(1,16))+'); CREATE TABLE metadata(id INTEGER PRIMARY KEY,revision INTEGER);INSERT INTO metadata VALUES(1,7);CREATE TABLE imports(id TEXT PRIMARY KEY,source TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (strftime(\'%Y-%m-%dT%H:%M:%SZ\',\'now\')),report TEXT NOT NULL);PRAGMA user_version=1;')
  for n in [1,3]:c.execute('INSERT INTO results VALUES('+','.join('?'*16)+')',[n]+list(range(1,16)))
  c.commit();c.close()
- exe=ROOT/'build/target/release/lotofacil-server.exe';env=os.environ.copy();env['LOTOFACIL_DATA_DIR']=td
+ exe=ROOT/('build/target/release/lotofacil-server.exe' if os.name=='nt' else 'build/target/release/lotofacil-server');env=os.environ.copy();env['LOTOFACIL_DATA_DIR']=td;env['LOTOFACIL_PORT']=PORT
+ flags=getattr(subprocess,'CREATE_NO_WINDOW',0)
  with open(Path(td)/'server.log','w') as log:
-  process=subprocess.Popen([str(exe)],env=env,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
+  process=subprocess.Popen([str(exe)],env=env,stdout=log,stderr=log,creationflags=flags)
   try:
    for _ in range(200):
     try:api('/health');break

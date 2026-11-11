@@ -373,3 +373,106 @@
 - Usuário autorizou commit/push e atualização dos textos. Atualizados README e continuidade, corrigindo referência à publicação anterior cc4a218 e estado atual confirmado por API (3.822 concursos, revisão 7, sem lacunas/datas ausentes). Manual/técnica/design já refletem os ajustes entregues.
 - Incluídos os ajustes de apresentação de 06/11, filtro por data prevista, API correspondente e testes. TypeScript e Prettier reconferidos e aprovados; testes funcionais e Clippy/builds anteriores desta versão registrados nas respectivas entregas, sem alegar nova execução da suíte completa nesta publicação.
 - Versão funcional preservada: 2026.11.06 19:32. Nenhuma mudança de instalação/esquema. SQLite, backups, apostas pessoais e artefatos temporários não fazem parte do commit.
+
+## 10/11/2026 — Comparação Visual de Apostas Apuradas
+
+- Em **Minhas Apostas**, adicionada seleção de jogos apurados do mesmo concurso e painel de comparação abaixo da tabela, sem modal.
+- Cada jogo selecionado compara o volante da aposta (verde para acertos e vermelho para dezenas não sorteadas) com o volante do resultado oficial.
+- Incluídos resumo de dezenas divergentes e tabela comparativa de pares, ímpares, primos, moldura, miolo, Fibonacci e soma.
+- Apostas pendentes permanecem indisponíveis para comparação; não houve alteração do SQLite nem de dados pessoais.
+- Validação: TypeScript e Prettier aprovados; teste Playwright aprovado em 390, 768 e 1440 px, com Axe sem violações. Serviço recompilado e reiniciado na Versão: 2026.11.10 10:42. Sem commit/push.
+- Correção posterior solicitada na auditoria: tabela de apostas compactada, ação de comparar movida para seu cabeçalho e prioridade de estilo corrigida para o volante da aposta mostrar acertos em verde e erros em vermelho. Builds/TypeScript/Prettier e Playwright em 390/1440 px aprovados; serviço reiniciado na Versão: 2026.11.10 10:53.
+- Ajuste adicional de auditoria: colunas de Minhas Apostas passaram a ter dimensões explícitas; Dezenas Jogadas alinha à esquerda e as colunas numéricas à direita, eliminando o deslocamento visual entre cabeçalho e valores. Build/TypeScript/Prettier e Playwright em 390/1440 px aprovados; serviço reiniciado na Versão: 2026.11.10 11:42.
+- Comparar Apostas agora rola o conteúdo central até Comparação com o Concurso correspondente; a preferência de redução de movimento desativa a rolagem suave. Build/TypeScript/Prettier e Playwright em 390/1440 px aprovados; serviço reiniciado na Versão: 2026.11.10 19:07.
+- Em Jogos Gerados, o índice do jogo passa a abrir um diálogo com volante de referência inspirado no app Caixa: seis colunas e as 15 dezenas preenchidas em magenta. Não altera a seleção para registrar aposta nem envia dados para a Caixa. Build/TypeScript/Prettier e Playwright em 390/1440 px aprovados; serviço reiniciado na Versão: 2026.11.10 19:39.
+- Ajuste visual de auditoria: índices clicáveis dos jogos passam a usar branco sublinhado; o azul permanece exclusivo das dezenas fixas/destacadas. Build/TypeScript/Prettier e Playwright em 390 px aprovados; serviço reiniciado na Versão: 2026.11.10 19:48.
+- Correção do ajuste visual: identificada regra residual do índice ainda em azul; alterada diretamente para `--color-text` (branco). Build/TypeScript/Prettier e Playwright em 1440 px aprovados com conferência visual; serviço reiniciado na Versão: 2026.11.10 19:55.
+
+## 11/11/2026 — Base inicial carregada automaticamente
+
+- Ajustado o startup do backend para detectar base SQLite vazia e importar automaticamente os resultados locais do arquivo `Docs/Lotofácil.xlsx` quando ele estiver disponível, preservando a regra de manter o SQLite fora do OneDrive e sem alterar dados pessoais.
+- A carga automática evita que a aplicação comece vazia e garante que a navegação de resultados, análise, geração, simulações, combinações e apostas use dados reais locais desde o primeiro acesso.
+- Validação: `npm run test:e2e` executado em banco local limpo, com 42 testes aprovados em 2,3 minutos; a suíte foi reiniciada após limpar `LOCALAPPDATA/LotoFacil` para confirmar a reprodução em estado inicial.
+
+
+## 11/11/2026 — Avaliação Arquitetural, Recomendações de Automação e Diagnóstico para Servidor Linux
+
+- Avaliados o histórico completo de conversas de construção, código-fonte (`backend/`, `frontend/`, `scripts/`, `tests/`) e todos os documentos da pasta `Docs/`.
+- Criado `Docs/MELHORIAS-E-AUTOMACOES.md`: consolida pontos fortes, dívidas técnicas identificadas (documentação por empilhamento, `seed_default_data` não condicional em `main.rs`, caminhos fixados via `env!("CARGO_MANIFEST_DIR")`, estado em slot único em memória) e propostas de automação (`audit:deliver`, backup online via `VACUUM INTO`, runner de oráculos em porta efêmera e CI em Linux para executar `cargo test` sem bloqueio 4551).
+- Criado `Docs/SERVIDOR-LINUX.md`: diagnóstico detalhado dos 7 pontos de acoplamento com Windows desktop (`LOCALAPPDATA`, bind fixo `127.0.0.1`, caminhos em compile-time, `native-tls` vs `rustls-tls`, sinal `SIGTERM` para shutdown limpo do SQLite WAL, segurança/proxy reverso e dependências de Windows nos scripts Python/PowerShell), além do roteiro de implantação via `systemd` e Caddy.
+- Atualizado `README.md` corrigindo o resumo do estado atual (que ainda mencionava Etapa 4 no topo) e indexando os dois novos documentos. Nenhuma alteração funcional em código ou banco SQLite; sem commit/push.
+
+- Identificado que o banco com as 21 apostas pessoais do usuário permanecia em `Packages\OpenAI.Codex_2p2nqsd0c76g0\LocalCache\Local\LotoFacil\lotofacil.db` (3.825 concursos, 21 apostas: 10 do concurso 3822, 5 do 3823 e 6 pendentes do 3826), enquanto a execução dos testes E2E com `seed_default_data` havia criado um banco novo sem apostas em `%LOCALAPPDATA%\LotoFacil\lotofacil.db`.
+- Com autorização do usuário e serviço parado, gerados backups consistentes de ambos os arquivos em `%LOCALAPPDATA%\LotoFacil\backups\before-unify-*-20261111-180138.db` e restaurado o banco com as 21 apostas para `%LOCALAPPDATA%\LotoFacil\lotofacil.db` (`PRAGMA integrity_check = ok`).
+
+
+## 11/11/2026 — Implementação das Recomendações de Melhorias e Automações
+
+### Alterações Realizadas
+
+- **Proteção de `seed_default_data` e Rede Configurável (`backend/src/main.rs`):**
+  - `seed_default_data` agora verifica `LOTOFACIL_AUTO_SEED` e por padrão não faz carga inicial automática quando `LOTOFACIL_DATA_DIR` está definido, evitando popular diretórios temporários de testes isolados ou ocultar bases reais.
+  - Adicionado suporte às variáveis de ambiente `LOTOFACIL_HOST` (padrão `127.0.0.1`) e `LOTOFACIL_PORT` (padrão `4780`), além de adaptação em `Iniciar-LotoFacil.ps1`.
+- **Backups Online via `VACUUM INTO` (`backend/src/storage.rs`, `backend/src/lib.rs`, `frontend/src/Results.tsx`):**
+  - `Storage::open` gera automaticamente um backup `before-migration-v{versão}-*.db` via `VACUUM INTO` antes de migrar esquemas `1` ou `2` para `3`.
+  - Criado o método `Storage::create_backup` e o endpoint `POST /api/backups`, que geram um snapshot consistente em `%LOCALAPPDATA%/LotoFacil/backups/`, validam `PRAGMA integrity_check` em conexão somente leitura e mantêm os 20 backups manuais mais recentes.
+  - Na tela **Resultados**, adicionado o botão **Criar Backup Agora** com confirmação visual do arquivo gerado e contagens de concursos e apostas.
+- **Evoluções em Minhas Apostas (`backend/src/bets.rs`, `frontend/src/Bets.tsx`, `frontend/src/analytics.css`):**
+  - `GET /api/bets` passa a retornar o objeto `summary` (`total`, `pending`, `checked`, `hits_11`..`hits_15`) respeitando os filtros de concurso e data prevista, além do parâmetro `export=true` (até 10.000 linhas).
+  - Adicionada faixa de resumo (`bets-summary-strip`) em **Minhas Apostas** exibindo Total, Aguardando, Conferidas e faixas de 11 a 15 acertos (com fallback local caso a API seja simulada).
+  - Adicionado botão **Exportar CSV** no cabeçalho de **Apostas Registradas**, com BOM UTF-8 e sanitização contra injeção de fórmulas.
+  - Adicionado endpoint `POST /api/bets/{id}/delete` e ação de exclusão segura em dois passos (**Excluir** → **Confirmar** / **Cancelar**) na coluna **Registrada em**, mantendo as 7 colunas da tabela.
+- **Scripts de Automação e Integração Contínua:**
+  - `scripts/deliver.mjs` (`npm run audit:deliver`): automatiza parada do serviço local, carimbo de `VERSION`, `npm run check`, `npm run format:check`, `cargo clippy --release --all-targets -- -D warnings`, `npm run build` e `npm run build:backend`.
+  - `scripts/run-references.mjs` (`npm run test:reference` e `npm run test:reference:all`) e atualização dos 8 scripts `tests/reference_*.py` para suportarem `LOTOFACIL_PORT`, `LOTOFACIL_BASE_URL`, `LOTOFACIL_API_URL` e execução multiplataforma, permitindo rodar testes isolados na porta `4781` sem parar o serviço principal na porta `4780`.
+  - Ajustado `playwright.config.ts` (`npm run dev:frontend` + `reuseExistingServer: true`) para não conflitar quando o backend já estiver ativo na porta `4780`.
+  - Criado `.github/workflows/ci.yml` em `ubuntu-latest` para executar `cargo fmt --check`, `cargo clippy`, `cargo test --release`, `npm run check`, `npm run format:check` e `npm run build`.
+- **Documentação Atualizada:** `Docs/MANUAL-DO-USUARIO.md`, `Docs/TECNICA.md`, `Docs/INSTALACAO.md`, `Docs/TESTES.md` e `Docs/DIARIO.md`.
+
+### Validação e Entrega
+
+- `npm run audit:deliver`: aprovado (`tsc --noEmit`, Prettier, `cargo clippy --release --all-targets -- -D warnings`, builds frontend e backend).
+- `npx playwright test tests/foundation.spec.ts tests/bets.spec.ts`: 16 testes aprovados (incluindo Axe WCAG 2.1 AA em 390, 768 e 1440 px e ausência de overflow horizontal).
+- Oráculos Python: `tests/reference_repetition.py` (porta 4780) e `tests/reference_simulations.py` (isolado na porta 4781 com o serviço principal ativo na 4780) aprovados.
+- Endpoint `POST /api/backups` validado ao vivo (`lotofacil-manual-*.db` criado com 3.826 concursos e 21 apostas, `integrity_check = ok`).
+- Serviço ativo em `http://127.0.0.1:4780`, **Versão: 2026.11.11 18:25**, com as 21 apostas preservadas. Nenhum commit ou push realizado.
+
+
+### Ajustes de Auditoria Visual (11/11/2026 19:11)
+
+- **Exclusão Múltipla em Minhas Apostas (`frontend/src/Bets.tsx`, `frontend/src/analytics.css`, `backend/src/bets.rs`):**
+  - Removido o botão **Excluir** individual de cada linha da tabela (a coluna **Registrada em** volta a exibir apenas data/hora limpa).
+  - As caixas de seleção da coluna **Selecionar** agora permitem marcar qualquer aposta (inclusive aguardando resultado ou de concursos distintos) para exclusão em lote, mantendo **Comparar Apostas** habilitado quando todas as apostas selecionadas já estão conferidas e pertencem ao mesmo concurso.
+  - Adicionado o botão **Excluir** (`Excluir (N)`) ao lado de **Comparar Apostas** no cabeçalho da tabela, com confirmação em dois passos (**Confirmar Exclusão (N)** / **Cancelar**) acionando `POST /api/bets/delete` em transação única.
+- **Seletor de Coincidência Histórica Máxima (`frontend/src/Generation.tsx`, `frontend/src/generation.css`, `backend/src/generation.rs`):**
+  - Adicionado o seletor **Coincidência Histórica Máxima** na tela **Gerar Jogos** com as opções **Padrão (14 dezenas ou conforme o texto)**, **No máximo 14 dezenas (excluir já sorteados)** e **No máximo 13 dezenas (excluir 14 e 15 em comum)**.
+  - `POST /api/generation/preview` recebe `max_historical_overlap` opcional e valida eventuais conflitos caso o texto especifique outro limite diferente do seletor.
+- **Validação:** `npm run audit:deliver` aprovado; 6 cenários Playwright (`tests/bets.spec.ts` e `tests/generation.spec.ts` em 390, 768 e 1440 px, com Axe sem violações) aprovados. Serviço ativo na **Versão: 2026.11.11 19:11**. Sem commit/push.
+
+### Termômetro de Ondas e Fogos de 15 Acertos em Minhas Apostas (11/11/2026 19:47)
+
+- **Indicador Visual de Acertos (`frontend/src/Bets.tsx`, `frontend/src/analytics.css`):**
+  - Implementado o componente `HitThermalSignal` posicionado à direita de cada célula da coluna **Dezenas Jogadas** (entre as dezenas da aposta e a coluna **Concurso**), aplicando a skill `impeccable`.
+  - Para apostas de **8 a 14 acertos**, renderiza um ícone SVG de ondas de sinal rotacionado em `-90°` (apontando para a direita), composto por 1 ponto base + 6 arcos concêntricos (7 estágios progressivos) com escala cromática OKLCH de frio a quente: azul frio (`<= 8`), ciano (`9`), esmeralda (`10`), amarelo (`11`), âmbar (`12`), laranja (`13`) e vermelho-magenta (`14`).
+  - Para apostas **Aguardando Resultado** (`hits === null`), exibe as ondas em estado neutro/apagado (`is-pending`).
+  - Para **15 acertos** (`hits >= 15`), substitui o sinal por uma animação vetorial de **fogos de artifício** (`is-jackpot`, com respeito a `prefers-reduced-motion`).
+- **Documentação e Testes:**
+  - Atualizado `Docs/MANUAL-DO-USUARIO.md` e `tests/bets.spec.ts` para validar os estados do indicador (`is-prize`, `is-pending`, contagem e acessibilidade Axe WCAG 2.1 AA em 390, 768 e 1440 px).
+- **Validação:** `npm run audit:deliver` aprovado e `npx playwright test tests/bets.spec.ts` aprovado (3/3 cenários). Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.11 19:47**. Sem commit/push.
+
+### Botão Dinâmico "Análise × Estatísticas" em Gerar Jogos (11/11/2026 20:05)
+
+- **Síntese Estatística Dinâmica (`backend/src/generation.rs`, `frontend/src/Generation.tsx`, `frontend/src/generation.css`):**
+  - Criado o endpoint `POST /api/generation/suggest`, que avalia os concursos anteriores do SQLite cruzando a **janela recente** (últimos 30 concursos, peso 65%) com o **histórico completo** (peso 35%).
+  - Calcula as faixas modais ponderadas de `pares`, `primos`, `moldura`, `fibonacci` e `repetidas`, o intervalo da `soma` centrado na média ponderada (±18 pontos) e o equilíbrio térmico `quentes`/`neutras`/`frias` observado nos sorteios da janela recente (garantindo compatibilidade matemática para somar 15 dezenas).
+  - Adicionado o 6º botão de modelo **Análise × Estatísticas** ao lado de **Referência Fixa** em `Generation.tsx` (aplicando a skill `impeccable`), que preenche automaticamente o campo **Descreva os Jogos** com o texto gerado e exibe um quadro descritivo (`.generation-analysis-summary`) detalhando as médias e faixas apuradas na revisão atual da base.
+- **Documentação e Testes:**
+  - Atualizados `Docs/MANUAL-DO-USUARIO.md`, `Docs/TECNICA.md`, teste unitário `synthesized_suggestion_text_parses_without_issues` em `backend/src/generation.rs` e testes E2E/Axe em `tests/generation.spec.ts`.
+- **Validação:** `npm run audit:deliver` aprovado e `npx playwright test tests/generation.spec.ts` aprovado (3/3 cenários em 390, 768 e 1440 px, sem violações Axe). Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.11 20:05**. Sem commit/push.
+
+### Posicionamento e Largura em Gerar Jogos (11/11/2026 20:19)
+
+- **Ordem dos Botões e Largura dos Textos (`frontend/src/Generation.tsx`, `frontend/src/generation.css`):**
+  - Movido **Análise × Estatísticas** para a **1ª posição** da lista de modelos de geração (`.generation-examples`).
+  - Expandida a largura útil (`width: 100%; max-width: none;`) dos textos marcados pelo usuário (`.generation-form > p`, `.generation-form .generation-analysis-summary` e `.generation-reference p`), alinhando-os à largura completa da caixa de texto e dos painéis.
+- **Validação:** `npm run audit:deliver` aprovado e `npx playwright test tests/generation.spec.ts` aprovado (3/3 cenários em 390, 768 e 1440 px). Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.11 20:19**. Commit e push autorizados pelo usuário.

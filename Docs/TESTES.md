@@ -156,3 +156,16 @@ Entrega 2026.11.04 21:23: 39 testes Playwright existentes aprovados após a supe
 
 
 Referências 8/9/10: integração isolada cobre 12 cenários (quantidade × modo × referência), subconjunto comum no modo fixo, diversidade permitida no variável, complementos externos exatos, fixas/exclusões, repetição com mesma semente e limite de universo. Interface confere troca de quantidade/modo, revisão e limpeza dos passos em 390/768/1440 px.
+
+## Oráculos Unificados e Testes em Porta Isolada
+
+Os scripts de referência em Python aceitam `LOTOFACIL_PORT`, `LOTOFACIL_BASE_URL` e `LOTOFACIL_API_URL`:
+
+```powershell
+# Executa os 5 oráculos somente leitura contra o serviço ativo (porta 4780 por padrão)
+npm.cmd run test:reference
+
+# Executa também os 3 testes de integração em bancos temporários na porta 4781, sem precisar parar a porta 4780
+npm.cmd run test:reference:all
+```
+

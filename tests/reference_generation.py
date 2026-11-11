@@ -1,9 +1,9 @@
 """Geração: verificação independente de regras, indicadores, reprodução e conflitos via API."""
-import json,time,math,itertools
+import json,time,math,itertools,os
 from collections import Counter
 from urllib.request import Request,urlopen
 from urllib.error import HTTPError
-BASE='http://127.0.0.1:4780/api'
+BASE=os.environ.get('LOTOFACIL_API_URL','http://127.0.0.1:4780/api')
 def api(path,body=None):
  req=Request(BASE+path,data=json.dumps(body).encode() if body is not None else None,headers={'Content-Type':'application/json','x-lotofacil-client':'local-ui'})
  with urlopen(req,timeout=15) as r:return json.load(r)

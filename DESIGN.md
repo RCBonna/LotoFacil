@@ -90,3 +90,17 @@ Na revisão de geração, Dezenas e Subconjunto automático começam em linhas p
 
 
 Minhas Apostas permite filtrar por Data Prevista em lista com as datas distintas das apostas salvas, da mais recente para a mais antiga, ou Todas as Datas. Pode combinar com concurso; Buscar Apostas aplica os filtros e retorna à primeira página. API GET /api/bets aceita draw_date ISO, valida a data e retorna dates independente do filtro, além de total/rows. Sem migração. Na legenda de geração, somente as siglas MCH e Rep/Ref receberam branco e negrito.
+
+Em Minhas Apostas, jogos apurados do mesmo concurso podem ser selecionados para abrir um painel de comparação abaixo da tabela, sem modal. Cada aposta selecionada mostra dois volantes: a aposta, com acertos em verde e dezenas não sorteadas em vermelho; e o resultado oficial, com suas 15 dezenas. A comparação também mostra dezenas ausentes e indicadores de composição lado a lado. A cor sempre vem acompanhada de texto, apostas pendentes não podem ser selecionadas e telas estreitas empilham os volantes.
+
+A tabela de Minhas Apostas usa espaçamento compacto próprio para linhas e dezenas, sem alterar as demais tabelas. O botão de comparação fica no cabeçalho de Apostas Registradas, ao lado da contagem; abaixo da tabela permanece somente o estado da seleção.
+
+As sete colunas de Minhas Apostas usam dimensões explícitas para manter cabeçalhos e valores alinhados. Dezenas Jogadas é textual e fica à esquerda; concurso, datas, acertos e registro mantêm alinhamento numérico à direita. Em celular, a largura mínima preserva essa relação dentro da rolagem horizontal local.
+
+Ao acionar Comparar Apostas, o painel de comparação recém-aberto recebe rolagem programática até seu título no conteúdo central. A rolagem é suave, exceto quando a preferência de redução de movimento estiver ativa.
+
+Na tabela de Jogos Gerados, o índice clicável abre um diálogo nativo de referência para preenchimento manual no app Caixa. O diálogo recria a lógica visual do volante móvel em seis colunas, com as 15 dezenas do jogo preenchidas em magenta; não é um canal de aposta nem altera a seleção do jogo para registro.
+
+Os índices clicáveis dos jogos usam texto branco sublinhado, não azul: azul fica reservado ao significado das dezenas fixas/destacadas na tabela.
+
+Em Minhas Apostas, o cabeçalho de Apostas Registradas inclui Exportar CSV, Comparar Apostas e Excluir em lote (com confirmação inline), além da faixa Resumo das Apostas (total, aguardando, conferidas e 11 a 15 acertos). Na coluna Dezenas Jogadas, à direita das dezenas, cada aposta apresenta um termômetro vetorial de ondas rotacionado em -90° com 7 estágios cromáticos OKLCH de frio a quente (8 a 14 acertos), neutro quando pendente e fogos animados para 15 acertos. Em Gerar Jogos, o botão Análise × Estatísticas lidera a lista de modelos, preenchendo regras sintetizadas da janela recente vs histórico geral com resumo em largura total; há também seletor explícito de Coincidência Histórica Máxima (padrão, 14 ou 13). Em Resultados, Criar Backup Agora gera cópia consistente via VACUUM INTO.

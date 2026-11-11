@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 <#
 .SYNOPSIS
 Inicia o LotoFacil local. Pode ser copiado para a Area de Trabalho.
@@ -16,7 +16,8 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$serviceUrl = 'http://127.0.0.1:4780'
+$port = if ($env:LOTOFACIL_PORT) { [int]$env:LOTOFACIL_PORT } else { 4780 }
+$serviceUrl = "http://127.0.0.1:$port"
 $startedProcess = $null
 
 function Get-ServiceHealth {
@@ -41,15 +42,15 @@ try {
     $binaryCandidates += Join-Path $codexRoot 'build\target\release\lotofacil-server.exe'
     $binaryPath = $binaryCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
     $health = Get-ServiceHealth
-    $listener = Get-NetTCPConnection -State Listen -LocalPort 4780 -ErrorAction SilentlyContinue | Select-Object -First 1
+    $listener = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue | Select-Object -First 1
 
     if ($Parar) {
         if (-not $listener) { Write-Output 'O servico ja esta parado.'; exit 0 }
-        if (-not $health) { throw 'A porta 4780 esta ocupada por um servico nao reconhecido. Nenhum processo foi encerrado.' }
+        if (-not $health) { throw "A porta $port esta ocupada por um servico nao reconhecido. Nenhum processo foi encerrado." }
         $serviceProcess = Get-CimInstance Win32_Process -Filter "ProcessId=$($listener.OwningProcess)"
         if (-not $serviceProcess -or -not $serviceProcess.ExecutablePath -or
             -not ($binaryCandidates | Where-Object { [string]::Equals($_, $serviceProcess.ExecutablePath, [StringComparison]::OrdinalIgnoreCase) })) {
-            throw 'O executavel na porta 4780 nao corresponde ao LotoFacil deste ambiente. Nenhum processo foi encerrado.'
+            throw "O executavel na porta $port nao corresponde ao LotoFacil deste ambiente. Nenhum processo foi encerrado."
         }
         Stop-Process -Id $listener.OwningProcess -ErrorAction Stop
         Write-Output 'LotoFacil encerrado. Os resultados permanecem no SQLite.'
@@ -60,7 +61,7 @@ try {
         if ($health.review_version -ne $expectedVersion) { throw "Ha outra revisao em execucao ($($health.review_version)). Encerre-a antes de iniciar $expectedVersion." }
         Write-Output "Servico ja iniciado. Versao: $expectedVersion"
     } else {
-        if ($listener) { throw 'A porta 4780 esta ocupada. Nenhum novo processo foi iniciado.' }
+        if ($listener) { throw "A porta $port esta ocupada. Nenhum novo processo foi iniciado." }
         if (-not $binaryPath -or -not (Test-Path -LiteralPath (Join-Path $ProjectPath 'frontend\dist\index.html'))) {
             throw 'Versao compilada nao encontrada. Na pasta do projeto, execute npm run build e npm run build:backend. Consulte Docs/INSTALACAO.md.'
         }

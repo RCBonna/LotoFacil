@@ -6,8 +6,9 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from openpyxl import Workbook
-ROOT=Path(os.environ['LOCALAPPDATA'])/'LotoFacil'
-BASE='http://127.0.0.1:4780/api'
+ROOT=Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.local'/'share')))/'LotoFacil'
+PORT=os.environ.get('LOTOFACIL_PORT','4780')
+BASE=os.environ.get('LOTOFACIL_API_URL',f'http://127.0.0.1:{PORT}/api')
 def api(path,body=None,raw=None):
  data=raw if raw is not None else json.dumps(body).encode() if body is not None else None
  req=Request(BASE+path,data=data,headers={'x-lotofacil-client':'local-ui','Content-Type':'application/octet-stream' if raw is not None else 'application/json'})
@@ -34,10 +35,11 @@ with tempfile.TemporaryDirectory(prefix='bet-integration-',dir=ROOT) as td:
  for contest,numbers in fixtures.items():
   c.execute('INSERT INTO results(contest,'+','.join('n%02d'%i for i in range(1,16))+') VALUES('+','.join('?'*16)+')',[contest]+numbers)
  c.commit();c.close()
- env=os.environ.copy();env['LOTOFACIL_DATA_DIR']=td
- exe=ROOT/'build/target/release/lotofacil-server.exe'
+ env=os.environ.copy();env['LOTOFACIL_DATA_DIR']=td;env['LOTOFACIL_PORT']=PORT
+ exe=ROOT/('build/target/release/lotofacil-server.exe' if os.name=='nt' else 'build/target/release/lotofacil-server')
+ flags=getattr(subprocess,'CREATE_NO_WINDOW',0)
  with open(Path(td)/'server.log','w') as log:
-  process=subprocess.Popen([str(exe)],env=env,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
+  process=subprocess.Popen([str(exe)],env=env,stdout=log,stderr=log,creationflags=flags)
   try:
    for _ in range(200):
     try:api('/health');break
@@ -121,7 +123,7 @@ with tempfile.TemporaryDirectory(prefix='bet-integration-',dir=ROOT) as td:
    print('OK: schema2->3 preserved results; exact9 latest/chosen, absent/conflicting references; live official next; save, duplicate, invalid and stale target rejection; preview/cancel unchanged; atomic rollback and import scoring 5/15; idempotency and filters.')
    # Restart with persisted state.
    process.terminate();process.wait(timeout=10)
-   process=subprocess.Popen([str(exe)],env=env,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
+   process=subprocess.Popen([str(exe)],env=env,stdout=log,stderr=log,creationflags=flags)
    for _ in range(200):
     try:
      bets=api('/bets');break

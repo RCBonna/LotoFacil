@@ -472,3 +472,323 @@
     top: 16px;
   }
 }
+
+.bet-select-column,
+.bet-select-cell {
+  width: 52px;
+  text-align: center !important;
+}
+.bet-select-cell input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--color-primary);
+}
+.bet-section-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+.bets-summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: 0;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+.bets-summary-strip > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.bets-summary-strip dt {
+  font-size: 0.6875rem;
+  color: var(--color-muted);
+}
+.bets-summary-strip dd {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+}
+.button-danger-outline {
+  color: var(--color-error);
+  background: transparent;
+  border-color: oklch(0.48 0.13 28);
+}
+.button-danger-outline:hover {
+  color: var(--color-white);
+  background: oklch(0.32 0.08 28);
+  border-color: var(--color-error);
+}
+.button-danger-outline:disabled {
+  color: var(--color-muted);
+  background: transparent;
+  border-color: var(--color-border);
+}
+.button-danger {
+  color: var(--color-white);
+  background: oklch(0.47 0.15 28);
+  border-color: oklch(0.47 0.15 28);
+}
+.button-danger:hover {
+  background: oklch(0.53 0.15 28);
+  border-color: oklch(0.53 0.15 28);
+}
+.bets-page .combo-table th,
+.bets-page .combo-table td {
+  padding: 8px 12px;
+}
+.bets-table {
+  table-layout: fixed;
+}
+.bets-column-select {
+  width: 6%;
+}
+.bets-column-numbers {
+  width: 32%;
+}
+.bets-column-contest,
+.bets-column-hits {
+  width: 10%;
+}
+.bets-column-date {
+  width: 12%;
+}
+.bets-column-registered {
+  width: 18%;
+}
+.bets-table th:nth-child(2),
+.bets-table td:nth-child(2) {
+  text-align: left;
+}
+.bet-numbers-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.bet-numbers-stack {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.bet-hit-signal {
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 34px;
+  color: var(--color-muted);
+}
+.bet-hit-signal.is-jackpot .firework-ring {
+  fill: none;
+  stroke: oklch(0.88 0.18 90);
+  stroke-width: 1.5;
+  stroke-dasharray: 2 4;
+  transform-origin: 18px 16px;
+  animation: bet-firework-burst 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+.bet-hit-signal.is-jackpot .firework-ring.ring-inner {
+  stroke: oklch(0.74 0.24 350);
+  animation-delay: 0.35s;
+}
+.bet-hit-signal.is-jackpot .firework-ray {
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  transform-origin: 18px 16px;
+  animation: bet-firework-rays 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+@keyframes bet-firework-burst {
+  0% {
+    transform: scale(0.35);
+    opacity: 0.95;
+  }
+  70% {
+    transform: scale(1.1);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+}
+@keyframes bet-firework-rays {
+  0%,
+  100% {
+    transform: scale(0.75);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bet-hit-signal.is-jackpot .firework-ring,
+  .bet-hit-signal.is-jackpot .firework-ray {
+    animation: none !important;
+  }
+}
+.bets-page .bet-numbers {
+  gap: 3px;
+  margin-bottom: 4px;
+}
+.bets-page .bet-numbers span {
+  padding: 3px;
+}
+.bets-page .bet-missed {
+  gap: 6px;
+}
+.bets-page .bet-missed > small {
+  font-size: 0.6875rem;
+}
+.bet-comparison-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+  padding: 10px 20px;
+  border-top: 1px solid var(--color-border);
+}
+.bet-comparison-controls p {
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+.bet-comparison-panel {
+  border-top: 1px solid var(--color-border);
+}
+.bet-comparison-body {
+  padding: 0 20px;
+}
+.bet-comparison-item {
+  padding: 24px 0;
+}
+.bet-comparison-item + .bet-comparison-item {
+  border-top: 1px solid var(--color-border);
+}
+.bet-comparison-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.bet-comparison-heading h3 {
+  font-size: 0.875rem;
+}
+.bet-comparison-heading p,
+.comparison-slip-caption {
+  margin-top: 4px;
+  font-size: 0.6875rem;
+  color: var(--color-muted);
+}
+.bet-comparison-boards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 264px));
+  gap: 24px;
+  margin-top: 20px;
+}
+.comparison-slip h3 {
+  margin-bottom: 8px;
+  font-size: 0.75rem;
+}
+.lottery-slip .comparison-board > span.is-hit,
+.bet-numbers > span.is-hit {
+  background: oklch(0.42 0.11 155);
+  border-color: oklch(0.42 0.11 155);
+  color: var(--color-white);
+}
+.lottery-slip .comparison-board > span.is-error,
+.bet-numbers > span.is-error {
+  background: oklch(0.47 0.15 28);
+  border-color: oklch(0.47 0.15 28);
+  color: var(--color-white);
+}
+.bet-comparison-summary {
+  margin-top: 24px;
+  padding: 16px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+.bet-comparison-summary > p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  font-size: 0.75rem;
+}
+.bet-comparison-summary > p span {
+  color: var(--color-muted);
+}
+.comparison-number-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+  margin-top: 16px;
+}
+.comparison-number-groups small {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--color-muted);
+  font-size: 0.6875rem;
+}
+.comparison-metrics {
+  max-width: 560px;
+  overflow-x: auto;
+  margin-top: 20px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+.comparison-metrics table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.comparison-metrics th,
+.comparison-metrics td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: right;
+}
+.comparison-metrics thead {
+  background: var(--color-elevated);
+  color: var(--color-muted);
+}
+.comparison-metrics th:first-child,
+.comparison-metrics tbody th {
+  text-align: left;
+  font-weight: 500;
+}
+.comparison-metrics tbody tr:last-child > * {
+  border-bottom: 0;
+}
+@media (max-width: 640px) {
+  .bets-table {
+    min-width: 920px;
+  }
+  .bet-comparison-controls,
+  .bet-comparison-body {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+  .bet-comparison-boards,
+  .comparison-number-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .comparison-slip .lottery-slip {
+    max-width: 264px;
+  }
+  .bet-section-actions {
+    justify-content: flex-start;
+    width: 100%;
+  }
+}

@@ -138,3 +138,14 @@ Sem dependências, migração ou configuração nova. O cabeçalho/trevo e as co
 ## Atualização com Apostas (Esquema 3)
 
 Pare o serviço e faça backup consistente do SQLite antes de atualizar. A primeira inicialização migra automaticamente o esquema 1/2 para 3, preservando resultados/datas e acrescentando apostas. Binários anteriores recusam esquema 3; para voltar, preserve a base atual e restaure uma cópia anterior com o binário correspondente. Inclua o arquivo SQLite completo nos backups, pois ele agora contém também jogos apostados e conferência de acertos. Não copie apenas a tabela results. Internet com certificado confiável é necessária para consultar e reconfirmar o próximo concurso antes de salvar apostas; consultar apostas já salvas é local.
+
+
+## Automação de Entrega e Backups Online
+
+Para preparar uma nova entrega de auditoria em um único comando (carimbar `VERSION`, checar tipos, lint, formatação e compilar frontend e backend):
+
+```powershell
+npm.cmd run audit:deliver
+```
+
+Com o serviço em execução, você também pode criar um backup consistente a qualquer momento clicando em **Criar Backup Agora** na tela **Resultados**, que utiliza `VACUUM INTO` e valida o arquivo gerado em `%LOCALAPPDATA%/LotoFacil/backups/` sem interromper o servidor.

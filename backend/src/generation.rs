@@ -103,10 +103,23 @@ struct Text {
     #[serde(default)]
     repeat_mode: RepeatMode,
     reference_contest: Option<i64>,
+    max_historical_overlap: Option<u8>,
 }
 #[derive(Deserialize)]
 struct Confirm {
     id: String,
+}
+#[derive(Default, Deserialize)]
+struct SuggestInput {
+    quantity: Option<usize>,
+    window_count: Option<usize>,
+}
+#[derive(Serialize)]
+struct Suggestion {
+    text: String,
+    summary: String,
+    window: Window,
+    historical_window: Window,
 }
 type Failure = (StatusCode, Json<serde_json::Value>);
 fn fail(status: StatusCode, m: impl Into<String>) -> Failure {
@@ -115,6 +128,7 @@ fn fail(status: StatusCode, m: impl Into<String>) -> Failure {
 pub fn router(storage: Storage) -> Router<crate::jobs::Jobs> {
     Router::new()
         .route("/generation/preview", post(preview))
+        .route("/generation/suggest", post(suggest))
         .route("/generation", get(current).post(start))
         .route("/generation/cancel", post(cancel))
         .with_state::<crate::jobs::Jobs>(Engine {
@@ -435,6 +449,189 @@ pub(crate) fn parse(text: &str) -> (Rules, WindowQuery, Vec<String>) {
     }
     (r, q, issues)
 }
+fn top_interval(
+    selected: &analytics::Metric,
+    historical: &analytics::Metric,
+    take: usize,
+    floor: u16,
+    ceiling: u16,
+) -> (u16, u16) {
+    let mut scores = BTreeMap::new();
+    for b in &selected.distribution {
+        *scores.entry(b.value).or_insert(0.0) += b.percentage * 0.65;
+    }
+    for b in &historical.distribution {
+        *scores.entry(b.value).or_insert(0.0) += b.percentage * 0.35;
+    }
+    let mut ranked: Vec<_> = scores.into_iter().collect();
+    ranked.sort_by(|a, b| {
+        b.1.partial_cmp(&a.1)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.0.cmp(&b.0))
+    });
+    let chosen: Vec<u16> = ranked.into_iter().take(take).map(|(v, _)| v).collect();
+    let min = chosen
+        .iter()
+        .copied()
+        .min()
+        .unwrap_or(floor)
+        .clamp(floor, ceiling);
+    let max = chosen
+        .iter()
+        .copied()
+        .max()
+        .unwrap_or(ceiling)
+        .clamp(min, ceiling);
+    (min, max)
+}
+async fn suggest(
+    State(e): State<Engine>,
+    input: Option<Json<SuggestInput>>,
+) -> Result<Json<Suggestion>, Failure> {
+    let input = input.map(|j| j.0).unwrap_or_default();
+    let quantity = input.quantity.unwrap_or(10).clamp(1, 10_000);
+    let window_count = input.window_count.unwrap_or(30).clamp(5, 1_000_000);
+    let (revision, all) = e.storage.snapshot().await.map_err(|_| {
+        fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Falha ao consultar histórico para gerar síntese.",
+        )
+    })?;
+    if all.is_empty() {
+        return Err(fail(
+            StatusCode::BAD_REQUEST,
+            "Importe o histórico de concursos antes de sintetizar regras pelas análises.",
+        ));
+    }
+    let query = WindowQuery {
+        window: Some("last".into()),
+        count: Some(window_count),
+        from: None,
+        to: None,
+    };
+    let analysis =
+        analytics::analyze(&all, &query, revision).map_err(|m| fail(StatusCode::BAD_REQUEST, m))?;
+    let find_metric = |agg: &analytics::Aggregate, key: &str| {
+        agg.metrics
+            .iter()
+            .find(|m| m.key == key)
+            .cloned()
+            .unwrap_or(analytics::Metric {
+                key: key.into(),
+                samples: 0,
+                mean: None,
+                min: None,
+                max: None,
+                modes: vec![],
+                distribution: vec![],
+            })
+    };
+    let (evens_min, evens_max) = top_interval(
+        &find_metric(&analysis.selected, "evens"),
+        &find_metric(&analysis.historical, "evens"),
+        2,
+        6,
+        8,
+    );
+    let (primes_min, primes_max) = top_interval(
+        &find_metric(&analysis.selected, "primes"),
+        &find_metric(&analysis.historical, "primes"),
+        3,
+        4,
+        6,
+    );
+    let (frame_min, frame_max) = top_interval(
+        &find_metric(&analysis.selected, "frame"),
+        &find_metric(&analysis.historical, "frame"),
+        2,
+        9,
+        11,
+    );
+    let (fib_min, fib_max) = top_interval(
+        &find_metric(&analysis.selected, "fibonacci"),
+        &find_metric(&analysis.historical, "fibonacci"),
+        3,
+        3,
+        5,
+    );
+    let (rep_min, rep_max) = top_interval(
+        &find_metric(&analysis.selected, "repeated"),
+        &find_metric(&analysis.historical, "repeated"),
+        3,
+        8,
+        10,
+    );
+    let sel_sum = find_metric(&analysis.selected, "sum").mean.unwrap_or(195.0);
+    let hist_sum = find_metric(&analysis.historical, "sum")
+        .mean
+        .unwrap_or(195.0);
+    let center_sum = (sel_sum * 0.65 + hist_sum * 0.35).round() as i32;
+    let sum_min = (center_sum - 18).clamp(165, 210) as u16;
+    let sum_max = (center_sum + 18).clamp(sum_min as i32 + 10, 230) as u16;
+
+    // Evaluate hot/neutral/cold distribution across the selected window draws
+    let selected_draws: Vec<_> = all.values().rev().take(analysis.window.samples).collect();
+    let mut hot_total = 0usize;
+    let mut neutral_total = 0usize;
+    for d in &selected_draws {
+        for &n in &d.numbers {
+            match analysis.frequencies[usize::from(n - 1)].category {
+                Some("hot") => hot_total += 1,
+                Some("neutral") => neutral_total += 1,
+                _ => {}
+            }
+        }
+    }
+    let samples = selected_draws.len().max(1);
+    let hot_avg = (hot_total as f64 / samples as f64).round() as u16;
+    let neutral_avg = (neutral_total as f64 / samples as f64).round() as u16;
+    let hot_min = hot_avg.saturating_sub(1).clamp(4, 6);
+    let hot_max = (hot_avg + 1).clamp(hot_min + 1, 7);
+    let neutral_min = neutral_avg.saturating_sub(1).clamp(4, 6);
+    let neutral_max = (neutral_avg + 1).clamp(neutral_min + 1, 7);
+    let cold_min = 15u16.saturating_sub(hot_max + neutral_max).clamp(2, 4);
+    let cold_max = 15u16
+        .saturating_sub(hot_min + neutral_min)
+        .clamp(cold_min + 1, 5);
+
+    let fmt_bound = |label: &str, min: u16, max: u16| {
+        if min == max {
+            format!("{min} {label}")
+        } else {
+            format!("{label} entre {min} e {max}")
+        }
+    };
+
+    let effective_count = analysis.window.samples;
+    let text = format!(
+        "Gere {quantity} jogos; últimos {effective_count} concursos; {}; {}; {}; {}; {}; {}; {}; {}; {}; no máximo 14 dezenas em comum com qualquer concurso do histórico",
+        fmt_bound("quentes", hot_min, hot_max),
+        fmt_bound("neutras", neutral_min, neutral_max),
+        fmt_bound("frias", cold_min, cold_max),
+        fmt_bound("pares", evens_min, evens_max),
+        fmt_bound("primos", primes_min, primes_max),
+        fmt_bound("moldura", frame_min, frame_max),
+        fmt_bound("fibonacci", fib_min, fib_max),
+        fmt_bound("repetidas", rep_min, rep_max),
+        fmt_bound("soma", sum_min, sum_max),
+    );
+    let summary = format!(
+        "Síntese calculada combinando a janela recente ({} concursos: {} a {}) e o histórico geral ({} concursos, revisão {}): média da soma {:.1} (janela) vs {:.1} (geral), faixas modais ponderadas de pares ({evens_min}–{evens_max}), primos ({primes_min}–{primes_max}), moldura ({frame_min}–{frame_max}), fibonacci ({fib_min}–{fib_max}), repetidas ({rep_min}–{rep_max}) e equilíbrio térmico Q/N/F ({hot_min}–{hot_max} / {neutral_min}–{neutral_max} / {cold_min}–{cold_max}).",
+        analysis.window.samples,
+        analysis.window.first_contest.unwrap_or(0),
+        analysis.window.last_contest.unwrap_or(0),
+        analysis.historical_window.samples,
+        revision,
+        sel_sum,
+        hist_sum,
+    );
+    Ok(Json(Suggestion {
+        text,
+        summary,
+        window: analysis.window,
+        historical_window: analysis.historical_window,
+    }))
+}
 async fn preview(
     State(e): State<Engine>,
     Json(input): Json<Text>,
@@ -446,6 +643,22 @@ async fn preview(
         ));
     }
     let (mut rules, query, mut issues) = parse(&input.text);
+    if let Some(limit) = input.max_historical_overlap {
+        if !(10..=14).contains(&limit) {
+            return Err(fail(
+                StatusCode::BAD_REQUEST,
+                "Use de 10 a 14 dezenas como limite de coincidência histórica.",
+            ));
+        }
+        if rules.max_historical_overlap != 14 && rules.max_historical_overlap != limit {
+            issues.push(format!(
+                "O texto define limite de coincidência histórica ({}) diferente da opção selecionada ({limit} dezenas). Ajuste o texto ou o seletor.",
+                rules.max_historical_overlap
+            ));
+        } else {
+            rules.max_historical_overlap = limit;
+        }
+    }
     let reference_count = input.reference_count.or(input.nine_repeated.then_some(9));
     if reference_count.is_some_and(|count| !(8..=10).contains(&count)) {
         return Err(fail(
@@ -1013,5 +1226,34 @@ mod tests {
         let pool: Vec<_> = (1..=8).collect();
         let all: BTreeSet<_> = (0..choose(8, 3)).map(|r| unrank(&pool, r, 3)).collect();
         assert_eq!(all.len(), 56);
+    }
+    #[test]
+    fn synthesized_suggestion_text_parses_without_issues() {
+        let fmt_bound = |label: &str, min: u16, max: u16| {
+            if min == max {
+                format!("{min} {label}")
+            } else {
+                format!("{label} entre {min} e {max}")
+            }
+        };
+        let text = format!(
+            "Gere 10 jogos; últimos 30 concursos; {}; {}; {}; {}; {}; {}; {}; {}; {}; no máximo 14 dezenas em comum com qualquer concurso do histórico",
+            fmt_bound("quentes", 5, 6),
+            fmt_bound("neutras", 5, 6),
+            fmt_bound("frias", 3, 4),
+            fmt_bound("pares", 7, 8),
+            fmt_bound("primos", 4, 6),
+            fmt_bound("moldura", 9, 10),
+            fmt_bound("fibonacci", 3, 5),
+            fmt_bound("repetidas", 8, 10),
+            fmt_bound("soma", 177, 213),
+        );
+        let (r, q, issues) = parse(&text);
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(r.quantity, 10);
+        assert_eq!(q.window.as_deref(), Some("last"));
+        assert_eq!(q.count, Some(30));
+        assert_eq!(r.bounds["evens"].min, 7);
+        assert_eq!(r.bounds["evens"].max, 8);
     }
 }

@@ -4,7 +4,7 @@ from pathlib import Path
 from collections import Counter
 from urllib.request import Request,urlopen
 from urllib.error import HTTPError
-ROOT=Path(os.environ['LOCALAPPDATA'])/'LotoFacil';BASE='http://127.0.0.1:4780/api';MASK=(1<<64)-1
+ROOT=Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.local'/'share')))/'LotoFacil';PORT=os.environ.get('LOTOFACIL_PORT','4780');BASE=os.environ.get('LOTOFACIL_API_URL',f'http://127.0.0.1:{PORT}/api');MASK=(1<<64)-1
 
 def api(path,body=None):
  req=Request(BASE+path,data=json.dumps(body).encode() if body is not None else None,headers={'Content-Type':'application/json','x-lotofacil-client':'local-ui'})
@@ -66,9 +66,11 @@ with tempfile.TemporaryDirectory(prefix='simulation-integration-',dir=ROOT) as t
  cols='contest,'+','.join('n%02d'%i for i in range(1,16))+',draw_date'
  for n,ns in history.items():c.execute('INSERT INTO results ('+cols+') VALUES('+','.join('?'*17)+')',[n]+ns+['2026-10-28'])
  c.execute('UPDATE metadata SET revision=7');c.commit();c.close()
- env=os.environ.copy();env['LOTOFACIL_DATA_DIR']=td
+ env=os.environ.copy();env['LOTOFACIL_DATA_DIR']=td;env['LOTOFACIL_PORT']=PORT
+ exe=ROOT/('build/target/release/lotofacil-server.exe' if os.name=='nt' else 'build/target/release/lotofacil-server')
+ flags=getattr(subprocess,'CREATE_NO_WINDOW',0)
  with open(Path(td)/'server.log','w') as log:
-  process=subprocess.Popen([str(ROOT/'build/target/release/lotofacil-server.exe')],env=env,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
+  process=subprocess.Popen([str(exe)],env=env,stdout=log,stderr=log,creationflags=flags)
   try:
    for _ in range(200):
     try:api('/health');break

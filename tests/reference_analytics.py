@@ -62,9 +62,10 @@ def check_aggregate(actual, items):
 
 
 def main():
+    default_root = Path(os.environ.get('LOCALAPPDATA', str(Path.home() / '.local' / 'share'))) / 'LotoFacil'
     parser = argparse.ArgumentParser()
-    parser.add_argument('--database', type=Path, default=Path(os.environ.get('LOTOFACIL_DATA_DIR', str(Path(os.environ['LOCALAPPDATA'])/'LotoFacil')))/'lotofacil.db')
-    parser.add_argument('--url', default='http://127.0.0.1:4780')
+    parser.add_argument('--database', type=Path, default=Path(os.environ.get('LOTOFACIL_DATA_DIR', str(default_root))) / 'lotofacil.db')
+    parser.add_argument('--url', default=os.environ.get('LOTOFACIL_BASE_URL', 'http://127.0.0.1:4780'))
     args = parser.parse_args()
     connection = sqlite3.connect(args.database.resolve().as_uri()+'?mode=ro', uri=True)
     connection.execute('BEGIN')

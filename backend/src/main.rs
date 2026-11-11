@@ -2,6 +2,7 @@ use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
     path::PathBuf,
 };
+use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -11,13 +12,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
         )
         .init();
-    let address = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 4780);
+    let host: IpAddr = std::env::var("LOTOFACIL_HOST")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    let port: u16 = std::env::var("LOTOFACIL_PORT")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(4780);
+    let address = SocketAddr::new(host, port);
     let frontend = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../frontend/dist");
     let data_dir = data_directory()?;
     std::fs::create_dir_all(&data_dir)?;
     let storage = lotofacil_server::storage::Storage::open(&data_dir.join("lotofacil.db")).await?;
     let jobs =
         lotofacil_server::jobs::Jobs::new(storage.clone(), lotofacil_server::source::Caixa::new()?);
+    if let Err(error) = seed_default_data(&storage).await {
+        tracing::warn!(%error, "Não foi possível carregar a base local inicial");
+    }
     let listener = tokio::net::TcpListener::bind(address)
         .await
         .map_err(|error| {
@@ -36,6 +48,44 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .await?;
     storage.pool.close().await;
+    Ok(())
+}
+
+async fn seed_default_data(storage: &lotofacil_server::storage::Storage) -> Result<(), String> {
+    let auto_seed = std::env::var("LOTOFACIL_AUTO_SEED")
+        .ok()
+        .map(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
+        .unwrap_or_else(|| std::env::var_os("LOTOFACIL_DATA_DIR").is_none());
+    if !auto_seed {
+        return Ok(());
+    }
+    let summary = storage
+        .summary()
+        .await
+        .map_err(|error| format!("{error}"))?;
+    if summary.total > 0 {
+        return Ok(());
+    }
+    let workbook = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("Docs")
+        .join("Lotofácil.xlsx");
+    if !workbook.exists() {
+        return Ok(());
+    }
+    let bytes = tokio::fs::read(&workbook)
+        .await
+        .map_err(|error| format!("{error}"))?;
+    let parsed = lotofacil_server::imports::parse_xlsx(bytes).map_err(|error| error.to_string())?;
+    let report = storage
+        .apply(&parsed, "Docs/Lotofácil.xlsx", &CancellationToken::new())
+        .await
+        .map_err(|error| error.to_string())?;
+    tracing::info!(
+        rows = report.added,
+        total = parsed.draws.len(),
+        "Base local inicial carregada do arquivo de referência"
+    );
     Ok(())
 }
 

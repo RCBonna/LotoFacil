@@ -38,6 +38,18 @@ for (const width of [390, 768, 1440]) {
               checked_at: '2027-01-01T00:00:00Z',
             },
             {
+              id: 'fixture-3',
+              contest: 9998,
+              draw_date: '2026-12-31',
+              created_at: '2026-11-05T20:00:00Z',
+              numbers: Array.from({ length: 15 }, (_, i) => i + 5),
+              hits: 10,
+              matched: Array.from({ length: 10 }, (_, i) => i + 5),
+              missed: [1, 2, 3, 4, 16],
+              actual_date: '2026-12-31',
+              checked_at: '2027-01-01T00:00:00Z',
+            },
+            {
               id: 'fixture-2',
               contest: 9999,
               draw_date: '2027-01-01',
@@ -123,16 +135,35 @@ for (const width of [390, 768, 1440]) {
     await expect(page.getByRole('heading', { name: 'Confira as Regras' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Minhas Apostas', exact: true }).click();
     await expect(page.getByRole('cell', { name: '11 acertos', exact: true })).toBeVisible();
-    await expect(page.locator('.bet-missed .bet-numbers span')).toHaveText([
+    await expect(page.locator('.bet-missed .bet-numbers').first().locator('span')).toHaveText([
       '16',
       '17',
       '18',
       '19',
     ]);
-    await expect(page.locator('.bet-missed')).toHaveCount(1);
+    await expect(page.locator('.bet-missed')).toHaveCount(2);
+    await expect(page.locator('.bet-hit-signal')).toHaveCount(3);
+    await expect(page.locator('.bet-hit-signal.is-prize')).toHaveCount(1);
+    await expect(page.locator('.bet-hit-signal.is-pending')).toHaveCount(1);
     await expect(
       page.getByRole('cell', { name: 'Aguardando Resultado', exact: true })
     ).toBeVisible();
+    const comparable = page.getByLabel('Selecionar aposta do concurso 9998');
+    await expect(page.getByRole('button', { name: 'Excluir', exact: true })).toBeDisabled();
+    await comparable.nth(0).check();
+    await comparable.nth(1).check();
+    await expect(page.getByRole('button', { name: 'Excluir (2)', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Comparar 2 Apostas', exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Comparação com o Concurso 9998' })
+    ).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Comparação com o Concurso 9998' })
+    ).toBeInViewport();
+    await expect(page.getByRole('heading', { name: 'Minha Aposta', exact: true })).toHaveCount(2);
+    await expect(page.locator('.comparison-board .is-hit')).toHaveCount(21);
+    await expect(page.locator('.comparison-board .is-error')).toHaveCount(9);
+    await expect(page.locator('.comparison-metrics')).toHaveCount(2);
     expect(
       await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
     ).toMatchObject({ violations: [] });

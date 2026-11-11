@@ -1,8 +1,8 @@
 """Referência independente de combinações, via API e histórico local, sem gravação."""
-import itertools, collections, json, math, time
+import itertools, collections, json, math, os, time
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
-BASE='http://127.0.0.1:4780/api'
+BASE=os.environ.get('LOTOFACIL_API_URL','http://127.0.0.1:4780/api')
 def api(path='', body=None):
     req=Request(BASE+'/combinations'+path,data=json.dumps(body).encode() if body is not None else None,headers={'Content-Type':'application/json','x-lotofacil-client':'local-ui'})
     with urlopen(req,timeout=30) as r:return json.load(r)
