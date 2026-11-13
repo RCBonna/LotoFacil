@@ -249,10 +249,6 @@
 }
 .generated-mch-number {
   color: oklch(0.86 0.14 82);
-  text-decoration: underline;
-  text-decoration-color: oklch(0.76 0.15 75);
-  text-decoration-thickness: 2px;
-  text-underline-offset: 3px;
 }
 .generated-fixed-number.generated-mch-number {
   color: var(--color-link);

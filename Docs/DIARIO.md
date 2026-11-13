@@ -495,3 +495,18 @@
 - **Documentação e Testes:**
   - Atualizados `Docs/MANUAL-DO-USUARIO.md` e `tests/generation.spec.ts`.
 - **Validação:** `npm run audit:deliver` aprovado e `npx playwright test tests/generation.spec.ts` aprovado (3/3 cenários em 390, 768 e 1440 px, com Axe WCAG 2.1 AA sem violações). Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.12 21:16**. Commit e push autorizados pelo usuário.
+
+### Persistência de Rascunho em Gerar Jogos (13/11/2026 19:38)
+
+- **Preservação Local (`frontend/src/Generation.tsx`):**
+  - Implementada persistência em `localStorage` (`lotofacil.generation.draft.v1`) para guardar automaticamente o último texto em **Descreva os Jogos**, o último botão de modelo selecionado (incluindo o resumo de **Análise × Estatísticas** e a ativação de **Referência Fixa**, quando aplicável) e a última seleção de **Coincidência Histórica Máxima** ao alternar de tela ou reabrir o navegador.
+- **Documentação e Testes:**
+  - Atualizados `Docs/MANUAL-DO-USUARIO.md` e `tests/generation.spec.ts` (incluindo verificação entre troca de abas e recarregamento de página).
+- **Validação:** `npm run audit:deliver` aprovado e `npx playwright test tests/generation.spec.ts` aprovado (3/3 cenários em 390, 768 e 1440 px, com Axe WCAG 2.1 AA sem violações). Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.13 19:38**. Sem commit/push.
+
+### Remoção do Sublinhado das Dezenas da MCH (13/11/2026 19:46)
+
+- **Ajuste Visual (`frontend/src/generation.css`, `frontend/src/Generation.tsx`):**
+  - Removido o sublinhado de `.generated-mch-number`, mantendo apenas o destaque em cor âmbar (`oklch(0.86 0.14 82)`).
+  - Atualizados o texto da legenda (`.analysis-footnote` para `Dezenas em âmbar = em comum com a MCH`), `Docs/MANUAL-DO-USUARIO.md` e `tests/generation.spec.ts`.
+- **Validação:** `npm run audit:deliver` aprovado e `npx playwright test tests/generation.spec.ts` aprovado (3/3 cenários em 390, 768 e 1440 px, com Axe WCAG 2.1 AA sem violações). Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.13 19:46**. Commit e push autorizados pelo usuário.

@@ -118,7 +118,7 @@ Para restringir mais, acrescente ao texto:
 
 Aceita limites de **10 a 14**. Máximo 13 exclui coincidências de 14 e 15; máximo 12 exclui 13, 14 e 15, e assim por diante. **Máximo 14** exclui somente jogos idênticos. Também aceita `sem repetir jogos anteriores` para declarar a proteção padrão. Limites explícitos repetidos ou fora da faixa bloqueiam a confirmação.
 
-O **Exemplo 4** combina 8 pares, 7 ímpares, entre 4 e 6 primos e máximo 13 dezenas em comum. Confira a regra em **Confira as Regras** antes de gerar. A coluna **MCH** (Maior Coincidência Histórica) mostra o maior número de dezenas em comum encontrado para cada jogo e o concurso correspondente (em caso de empate, o mais recente), destacando essas dezenas com sublinhado em âmbar na linha do jogo. O CSV registra também **Concurso MCH** e **Dezenas MCH**, além da regra e do histórico comparado.
+O **Exemplo 4** combina 8 pares, 7 ímpares, entre 4 e 6 primos e máximo 13 dezenas em comum. Confira a regra em **Confira as Regras** antes de gerar. A coluna **MCH** (Maior Coincidência Histórica) mostra o maior número de dezenas em comum encontrado para cada jogo e o concurso correspondente (em caso de empate, o mais recente), destacando essas dezenas em âmbar na linha do jogo. O CSV registra também **Concurso MCH** e **Dezenas MCH**, além da regra e do histórico comparado.
 
 A comparação usa **todos os concursos disponíveis no SQLite**, não apenas a janela escolhida para frequências e indicadores. A revisão informa amostra, intervalo e eventuais lacunas do histórico comparado. Concursos ainda não importados não podem ser considerados; mantenha o histórico atualizado. Limites baixos podem impedir qualquer jogo ou atingir os 30 segundos, com entrega parcial e motivo. Excluir jogos anteriores não demonstra vantagem de acerto.
 
@@ -126,7 +126,7 @@ A reprodução agora também depende do mesmo histórico completo, além das reg
 
 ## Modelos de Texto e Seleção
 
-Os botões descrevem o conteúdo, começando por **Análise × Estatísticas** (1º botão da lista), seguido de **Quentes e Frias**, **Fixas e Primos**, **Fibonacci e Soma**, **Pares e Histórico** e **Referência Fixa**. Ao clicar, o botão fica destacado e com marca de seleção; a mensagem abaixo identifica o modelo ativo. Selecionar outro modelo transfere a marcação. Ao editar o texto, todos ficam sem marcação, mesmo se você voltar a digitar o texto original. Alterar somente a semente não remove a seleção do modelo.
+Os botões descrevem o conteúdo, começando por **Análise × Estatísticas** (1º botão da lista), seguido de **Quentes e Frias**, **Fixas e Primos**, **Fibonacci e Soma**, **Pares e Histórico** e **Referência Fixa**. Ao clicar, o botão fica destacado e com marca de seleção; a mensagem abaixo identifica o modelo ativo. Selecionar outro modelo transfere a marcação. Ao editar o texto ou alterar a **Coincidência Histórica Máxima**, todos ficam sem marcação, mesmo se você voltar a digitar o texto original. Alterar somente a semente não remove a seleção do modelo. O navegador guarda automaticamente o último texto em **Descreva os Jogos**, o último botão de modelo selecionado e a última opção de **Coincidência Histórica Máxima** ao alternar de tela ou reabrir a página.
 
 ### Modelo Dinâmico: Análise × Estatísticas
 

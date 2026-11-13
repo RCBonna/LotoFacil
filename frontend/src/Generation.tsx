@@ -98,22 +98,62 @@ function gameValue(g: Game, key: string): number | string {
   if (key.startsWith('column')) return g.indicators.columns[Number(key.slice(6)) - 1];
   return (g.indicators as unknown as Record<string, number | null>)[key] ?? '—';
 }
+const DRAFT_STORAGE_KEY = 'lotofacil.generation.draft.v1';
+
+interface GenerationDraft {
+  text: string;
+  selectedExample: number | null;
+  maxOverlap: 'auto' | 13 | 14;
+  analysisSummary: string;
+}
+
+function loadDraft(): GenerationDraft {
+  try {
+    const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) {
+      return { text: examples[1], selectedExample: null, maxOverlap: 'auto', analysisSummary: '' };
+    }
+    const parsed = JSON.parse(raw) as Partial<GenerationDraft>;
+    const selectedExample =
+      typeof parsed.selectedExample === 'number' &&
+      Number.isInteger(parsed.selectedExample) &&
+      parsed.selectedExample >= 0 &&
+      parsed.selectedExample <= 5
+        ? parsed.selectedExample
+        : null;
+    return {
+      text:
+        typeof parsed.text === 'string' && parsed.text.length <= 4000 ? parsed.text : examples[1],
+      selectedExample,
+      maxOverlap: parsed.maxOverlap === 13 || parsed.maxOverlap === 14 ? parsed.maxOverlap : 'auto',
+      analysisSummary: typeof parsed.analysisSummary === 'string' ? parsed.analysisSummary : '',
+    };
+  } catch {
+    return { text: examples[1], selectedExample: null, maxOverlap: 'auto', analysisSummary: '' };
+  }
+}
+
 export function Generation({ connection }: { connection: Connection }) {
-  const [text, setText] = useState(examples[1]);
-  const [selectedExample, setSelectedExample] = useState<number | null>(null);
+  const [initialDraft] = useState(loadDraft);
+  const [text, setText] = useState(initialDraft.text);
+  const [selectedExample, setSelectedExample] = useState<number | null>(
+    initialDraft.selectedExample
+  );
   const [seed, setSeed] = useState('');
-  const [useReference, setUseReference] = useState(false);
+  const [useReference, setUseReference] = useState(initialDraft.selectedExample === 4);
   const [referenceMode, setReferenceMode] = useState('latest');
   const [referenceCount, setReferenceCount] = useState(9);
-  const [repeatMode, setRepeatMode] = useState<'variable' | 'fixed'>('variable');
+  const [repeatMode, setRepeatMode] = useState<'variable' | 'fixed'>(
+    initialDraft.selectedExample === 4 ? 'fixed' : 'variable'
+  );
   const [referenceContest, setReferenceContest] = useState('');
-  const [maxOverlap, setMaxOverlap] = useState<'auto' | 13 | 14>('auto');
+  const [maxOverlap, setMaxOverlap] = useState<'auto' | 13 | 14>(initialDraft.maxOverlap);
   const [selectedGames, setSelectedGames] = useState<number[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [run, setRun] = useState<Run | null>(null);
   const [busy, setBusy] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
-  const [analysisSummary, setAnalysisSummary] = useState('');
+  const [analysisSummary, setAnalysisSummary] = useState(initialDraft.analysisSummary);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [epoch, setEpoch] = useState(0);
@@ -123,6 +163,14 @@ export function Generation({ connection }: { connection: Connection }) {
   const ticketDialog = useRef<HTMLDialogElement>(null);
   const online = connection.state === 'online';
   const running = run?.state === 'running';
+  useEffect(() => {
+    try {
+      const draft: GenerationDraft = { text, selectedExample, maxOverlap, analysisSummary };
+      window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
+    } catch {
+      // Ignore storage quota or private browsing errors.
+    }
+  }, [text, selectedExample, maxOverlap, analysisSummary]);
   useEffect(() => {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -930,8 +978,7 @@ export function Generation({ connection }: { connection: Connection }) {
               <p className="analysis-footnote">
                 <strong className="generation-legend-term">MCH</strong> -{' '}
                 <strong>Maior Coincidência Histórica</strong> ·{' '}
-                <span className="generated-mch-number">Dezenas sublinhadas em âmbar</span> = em
-                comum com a MCH
+                <span className="generated-mch-number">Dezenas em âmbar</span> = em comum com a MCH
                 {run.preview.rules.fixed.length > 0 && (
                   <>
                     {' '}

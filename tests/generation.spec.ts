@@ -78,7 +78,7 @@ for (const width of [390, 768, 1440])
     await expect(
       page.locator('.generation-output tbody tr').first().locator('.generated-mch-contest')
     ).toBeVisible();
-    await expect(page.locator('.analysis-footnote')).toContainText('Dezenas sublinhadas em âmbar');
+    await expect(page.locator('.analysis-footnote')).toContainText('Dezenas em âmbar');
     expect(csv).toContain('teste-ui');
     expect(csv.split('\r\n')).toHaveLength(11);
     const axe = await new AxeBuilder({ page })
@@ -117,4 +117,29 @@ for (const width of [390, 768, 1440])
     await page.getByRole('button', { name: 'Interpretar Texto', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Corrija Antes de Gerar' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Confirmar Regras e Gerar' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Análise × Estatísticas', exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: 'Análise × Estatísticas', exact: true })
+    ).toHaveAttribute('aria-pressed', 'true');
+    await page
+      .getByRole('combobox', { name: 'Coincidência Histórica Máxima', exact: true })
+      .selectOption('13');
+    const savedText = await page.getByLabel('Descreva os Jogos').inputValue();
+    await page.getByRole('button', { name: 'Resultados', exact: true }).click();
+    await page.getByRole('button', { name: 'Gerar Jogos', exact: true }).click();
+    await expect(page.getByLabel('Descreva os Jogos')).toHaveValue(savedText);
+    await expect(
+      page.getByRole('combobox', { name: 'Coincidência Histórica Máxima', exact: true })
+    ).toHaveValue('13');
+    await expect(page.locator('.generation-examples button[aria-pressed="true"]')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Análise × Estatísticas', exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: 'Análise × Estatísticas', exact: true })
+    ).toHaveAttribute('aria-pressed', 'true');
+    await page.reload();
+    await page.getByRole('button', { name: 'Gerar Jogos', exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: 'Análise × Estatísticas', exact: true })
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.generation-analysis-summary')).toBeVisible();
   });
