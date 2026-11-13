@@ -476,3 +476,22 @@
   - Movido **Análise × Estatísticas** para a **1ª posição** da lista de modelos de geração (`.generation-examples`).
   - Expandida a largura útil (`width: 100%; max-width: none;`) dos textos marcados pelo usuário (`.generation-form > p`, `.generation-form .generation-analysis-summary` e `.generation-reference p`), alinhando-os à largura completa da caixa de texto e dos painéis.
 - **Validação:** `npm run audit:deliver` aprovado e `npx playwright test tests/generation.spec.ts` aprovado (3/3 cenários em 390, 768 e 1440 px). Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.11 20:19**. Commit e push autorizados pelo usuário.
+
+### Cabeçalho e Quadro Resumo na Comparação de Apostas (12/11/2026 18:37)
+
+- **Comparação em Minhas Apostas (`frontend/src/Bets.tsx`, `frontend/src/analytics.css`):**
+  - Atualizado o título de cada aposta comparada (`BetComparison`) para exibir na mesma fonte e destaque de **Aposta 01** (e demais apostas selecionadas): `Aposta NN · X acertos · Y sorteadas fora da aposta`, mantendo abaixo apenas `Concurso N`.
+  - Removida a linha redundante (`X acertos · Y não sorteadas · Z sorteadas fora da aposta`) do quadro resumo inferior (`.bet-comparison-summary`), ajustando o espaçamento interno de `.comparison-number-groups` conforme a skill `impeccable`.
+- **Validação:** `npm run audit:deliver` aprovado e `npx playwright test tests/bets.spec.ts` aprovado (3/3 cenários em 390, 768 e 1440 px, com Axe WCAG 2.1 AA sem violações). Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.12 18:37**. Sem commit/push.
+
+### Marcação das Dezenas em Comum com a MCH em Jogos Gerados (12/11/2026 21:16)
+
+- **Identificação do Concurso e Dezenas da MCH (`backend/src/generation.rs`):**
+  - `Preview` passa a armazenar `history_draws: Vec<(i64, u32)>` e `Game` passa a retornar `historical_overlap_contest: Option<i64>` e `historical_overlap_numbers: Vec<u8>`.
+  - Ao aceitar um jogo, o motor identifica o concurso histórico que atingiu a maior coincidência (em caso de empate, o concurso mais recente) e lista as dezenas em comum.
+- **Destaque Visual, Coluna MCH e CSV (`frontend/src/Generation.tsx`, `frontend/src/generation.css`):**
+  - Na tabela **Jogos Gerados**, as dezenas em comum com a MCH recebem destaque em âmbar sublinhado (`.generated-mch-number`), preservando o azul e negrito quando também forem fixas.
+  - A coluna **MCH** exibe a contagem acompanhada do concurso de referência (`13 (3412)`) e tooltip detalhado; a legenda inferior explica a marcação e o CSV exportado inclui as colunas **Concurso MCH** e **Dezenas MCH**.
+- **Documentação e Testes:**
+  - Atualizados `Docs/MANUAL-DO-USUARIO.md` e `tests/generation.spec.ts`.
+- **Validação:** `npm run audit:deliver` aprovado e `npx playwright test tests/generation.spec.ts` aprovado (3/3 cenários em 390, 768 e 1440 px, com Axe WCAG 2.1 AA sem violações). Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.12 21:16**. Commit e push autorizados pelo usuário.

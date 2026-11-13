@@ -221,10 +221,11 @@ function BetComparison({ bet, position }: { bet: Bet; position: number }) {
     <article className="bet-comparison-item" aria-labelledby={`comparison-bet-${bet.id}`}>
       <div className="bet-comparison-heading">
         <div>
-          <h3 id={`comparison-bet-${bet.id}`}>Aposta {String(position).padStart(2, '0')}</h3>
-          <p>
-            Concurso {bet.contest} · {bet.hits} acertos
-          </p>
+          <h3 id={`comparison-bet-${bet.id}`}>
+            Aposta {String(position).padStart(2, '0')} · {bet.hits} acertos · {bet.missed.length}{' '}
+            sorteadas fora da aposta
+          </h3>
+          <p>Concurso {bet.contest}</p>
         </div>
         <span className="subtle-badge">Sorteio em {date(bet.actual_date ?? bet.draw_date)}</span>
       </div>
@@ -242,11 +243,6 @@ function BetComparison({ bet, position }: { bet: Bet; position: number }) {
         />
       </div>
       <div className="bet-comparison-summary">
-        <p>
-          <strong>{bet.hits} acertos</strong>
-          <span>{errors.length} não sorteadas</span>
-          <span>{bet.missed.length} sorteadas fora da aposta</span>
-        </p>
         <div className="comparison-number-groups">
           <div>
             <small>Não sorteadas</small>

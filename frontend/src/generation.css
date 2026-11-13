@@ -247,6 +247,21 @@
   color: var(--color-link);
   font-weight: 700;
 }
+.generated-mch-number {
+  color: oklch(0.86 0.14 82);
+  text-decoration: underline;
+  text-decoration-color: oklch(0.76 0.15 75);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.generated-fixed-number.generated-mch-number {
+  color: var(--color-link);
+}
+.generated-mch-contest {
+  font-size: 0.75em;
+  color: var(--color-muted);
+  white-space: nowrap;
+}
 
 .generation-output .analysis-section-heading .generation-incomplete {
   color: var(--color-error);

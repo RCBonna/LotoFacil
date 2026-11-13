@@ -37,6 +37,8 @@ interface Game {
   neutral: number;
   cold: number;
   historical_overlap: number;
+  historical_overlap_contest: number | null;
+  historical_overlap_numbers: number[];
 }
 interface Run {
   id: string;
@@ -285,6 +287,8 @@ export function Generation({ connection }: { connection: Connection }) {
       'Modo da Referência',
       'Subconjunto Fixo da Referência',
       'Estado',
+      'Concurso MCH',
+      'Dezenas MCH',
     ];
     const rows = run.games.map((g, i) => [
       i + 1,
@@ -301,6 +305,8 @@ export function Generation({ connection }: { connection: Connection }) {
       p.reference_selection?.mode ?? '',
       digits(p.reference_selection?.fixed ?? []),
       run.state,
+      g.historical_overlap_contest ?? '',
+      digits(g.historical_overlap_numbers),
     ]);
     const blob = new Blob(
       ['\ufeff' + [header, ...rows].map((r) => r.map(safe).join(';')).join('\r\n')],
@@ -828,18 +834,41 @@ export function Generation({ connection }: { connection: Connection }) {
                               >
                                 {String(page * 30 + i + 1).padStart(2, '0')}.
                               </button>
-                              {g.numbers.map((n, index) => (
-                                <span key={n}>
-                                  {index > 0 && ' '}
-                                  {run.preview.rules.fixed.includes(n) ? (
-                                    <strong className="generated-fixed-number" title="Dezena fixa">
-                                      {String(n).padStart(2, '0')}
-                                    </strong>
-                                  ) : (
-                                    String(n).padStart(2, '0')
-                                  )}
-                                </span>
-                              ))}
+                              {g.numbers.map((n, index) => {
+                                const isFixed = run.preview.rules.fixed.includes(n);
+                                const isMch = g.historical_overlap_numbers.includes(n);
+                                const label = String(n).padStart(2, '0');
+                                const mchTitle = g.historical_overlap_contest
+                                  ? `MCH (Concurso ${g.historical_overlap_contest})`
+                                  : 'MCH';
+                                const title =
+                                  isFixed && isMch
+                                    ? `Dezena fixa e em comum com a ${mchTitle}`
+                                    : isFixed
+                                      ? 'Dezena fixa'
+                                      : isMch
+                                        ? `Em comum com a ${mchTitle}`
+                                        : undefined;
+                                return (
+                                  <span key={n}>
+                                    {index > 0 && ' '}
+                                    {isFixed ? (
+                                      <strong
+                                        className={`generated-fixed-number${isMch ? ' generated-mch-number' : ''}`}
+                                        title={title}
+                                      >
+                                        {label}
+                                      </strong>
+                                    ) : isMch ? (
+                                      <span className="generated-mch-number" title={title}>
+                                        {label}
+                                      </span>
+                                    ) : (
+                                      label
+                                    )}
+                                  </span>
+                                );
+                              })}
                             </span>
                           </label>
                         </td>
@@ -871,9 +900,28 @@ export function Generation({ connection }: { connection: Connection }) {
                                 'cold',
                               ].includes(k)
                           ),
-                        ].map((k) => (
-                          <td key={k}>{gameValue(g, k)}</td>
-                        ))}
+                        ].map((k) =>
+                          k === 'historical_overlap' ? (
+                            <td
+                              key={k}
+                              title={
+                                g.historical_overlap_contest != null
+                                  ? `Maior coincidência histórica: ${g.historical_overlap} dezenas no concurso ${g.historical_overlap_contest}`
+                                  : undefined
+                              }
+                            >
+                              {g.historical_overlap}
+                              {g.historical_overlap_contest != null && (
+                                <span className="generated-mch-contest">
+                                  {' '}
+                                  ({g.historical_overlap_contest})
+                                </span>
+                              )}
+                            </td>
+                          ) : (
+                            <td key={k}>{gameValue(g, k)}</td>
+                          )
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -881,7 +929,9 @@ export function Generation({ connection }: { connection: Connection }) {
               </div>
               <p className="analysis-footnote">
                 <strong className="generation-legend-term">MCH</strong> -{' '}
-                <strong>Maior Coincidência Histórica</strong>
+                <strong>Maior Coincidência Histórica</strong> ·{' '}
+                <span className="generated-mch-number">Dezenas sublinhadas em âmbar</span> = em
+                comum com a MCH
                 {run.preview.rules.fixed.length > 0 && (
                   <>
                     {' '}

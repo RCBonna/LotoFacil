@@ -69,7 +69,16 @@ for (const width of [390, 768, 1440])
     expect(csv).toContain('Classes Congeladas');
     expect(csv).toContain('Histórico Comparado');
     expect(csv).toContain('max_historical_overlap');
+    expect(csv).toContain('Concurso MCH');
+    expect(csv).toContain('Dezenas MCH');
     await expect(page.getByRole('columnheader', { name: 'MCH', exact: true })).toBeVisible();
+    await expect(
+      page.locator('.generation-output tbody tr').first().locator('.generated-mch-number')
+    ).not.toHaveCount(0);
+    await expect(
+      page.locator('.generation-output tbody tr').first().locator('.generated-mch-contest')
+    ).toBeVisible();
+    await expect(page.locator('.analysis-footnote')).toContainText('Dezenas sublinhadas em âmbar');
     expect(csv).toContain('teste-ui');
     expect(csv.split('\r\n')).toHaveLength(11);
     const axe = await new AxeBuilder({ page })

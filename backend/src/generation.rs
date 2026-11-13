@@ -55,7 +55,7 @@ struct Preview {
     window: Window,
     history_window: Window,
     #[serde(skip)]
-    history_masks: Vec<u32>,
+    history_draws: Vec<(i64, u32)>,
     rules: Rules,
     issues: Vec<String>,
     labels: Vec<String>,
@@ -71,6 +71,8 @@ struct Game {
     neutral: u16,
     cold: u16,
     historical_overlap: u8,
+    historical_overlap_contest: Option<i64>,
+    historical_overlap_numbers: Vec<u8>,
 }
 #[derive(Clone, Serialize)]
 struct Run {
@@ -786,9 +788,14 @@ async fn preview(
         revision,
         window: analysis.window,
         history_window: analysis.historical_window,
-        history_masks: all
+        history_draws: all
             .values()
-            .map(|d| d.numbers.iter().fold(0u32, |mask, n| mask | 1 << (n - 1)))
+            .map(|d| {
+                (
+                    d.contest,
+                    d.numbers.iter().fold(0u32, |mask, n| mask | 1 << (n - 1)),
+                )
+            })
             .collect(),
         rules,
         issues,
@@ -880,6 +887,8 @@ fn evaluate(numbers: [u8; 15], p: &Preview) -> Game {
         neutral: count("neutral"),
         cold: count("cold"),
         historical_overlap: 0,
+        historical_overlap_contest: None,
+        historical_overlap_numbers: vec![],
     }
 }
 fn value(g: &Game, k: &str) -> u16 {
@@ -1031,10 +1040,17 @@ async fn start(
             }) {
                 let mask = g.numbers.iter().fold(0u32, |m, n| m | 1 << (n - 1));
                 let mut maximum = 0u8;
-                for historical in &p.history_masks {
-                    maximum = maximum.max((mask & historical).count_ones() as u8);
-                    if maximum > p.rules.max_historical_overlap {
-                        break;
+                let mut best_contest = None;
+                let mut best_mask = 0u32;
+                for &(contest, historical) in p.history_draws.iter().rev() {
+                    let overlap = (mask & historical).count_ones() as u8;
+                    if overlap > maximum {
+                        maximum = overlap;
+                        best_contest = Some(contest);
+                        best_mask = historical;
+                        if maximum > p.rules.max_historical_overlap {
+                            break;
+                        }
                     }
                 }
                 if maximum > p.rules.max_historical_overlap {
@@ -1046,6 +1062,16 @@ async fn start(
                     continue;
                 }
                 g.historical_overlap = maximum;
+                g.historical_overlap_contest = best_contest;
+                g.historical_overlap_numbers = if maximum > 0 {
+                    g.numbers
+                        .iter()
+                        .copied()
+                        .filter(|n| (best_mask & (1 << (n - 1))) != 0)
+                        .collect()
+                } else {
+                    vec![]
+                };
                 games.push(g);
                 if games.len() == p.rules.quantity {
                     reason = "Quantidade solicitada gerada.";
@@ -1130,9 +1156,14 @@ pub(crate) fn backtest_games(request: TrialRequest<'_>) -> Result<Trial, String>
         revision,
         window: a.window.clone(),
         history_window: a.historical_window,
-        history_masks: history
+        history_draws: history
             .values()
-            .map(|d| d.numbers.iter().fold(0u32, |m, n| m | 1 << (n - 1)))
+            .map(|d| {
+                (
+                    d.contest,
+                    d.numbers.iter().fold(0u32, |m, n| m | 1 << (n - 1)),
+                )
+            })
             .collect(),
         rules: rules.clone(),
         issues: vec![],
@@ -1172,9 +1203,9 @@ pub(crate) fn backtest_games(request: TrialRequest<'_>) -> Result<Trial, String>
             continue;
         }
         let mask = g.numbers.iter().fold(0u32, |m, n| m | 1 << (n - 1));
-        if p.history_masks
+        if p.history_draws
             .iter()
-            .any(|m| (mask & m).count_ones() > u32::from(rules.max_historical_overlap))
+            .any(|&(_, m)| (mask & m).count_ones() > u32::from(rules.max_historical_overlap))
         {
             continue;
         }

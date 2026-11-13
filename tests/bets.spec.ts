@@ -161,6 +161,13 @@ for (const width of [390, 768, 1440]) {
       page.getByRole('heading', { name: 'Comparação com o Concurso 9998' })
     ).toBeInViewport();
     await expect(page.getByRole('heading', { name: 'Minha Aposta', exact: true })).toHaveCount(2);
+    await expect(
+      page.getByRole('heading', { name: /Aposta 01 · \d+ acertos · \d+ sorteadas fora da aposta/ })
+    ).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: /Aposta 02 · \d+ acertos · \d+ sorteadas fora da aposta/ })
+    ).toBeVisible();
+    await expect(page.locator('.bet-comparison-summary > p')).toHaveCount(0);
     await expect(page.locator('.comparison-board .is-hit')).toHaveCount(21);
     await expect(page.locator('.comparison-board .is-error')).toHaveCount(9);
     await expect(page.locator('.comparison-metrics')).toHaveCount(2);
