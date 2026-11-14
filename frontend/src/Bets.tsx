@@ -297,7 +297,21 @@ function BetComparison({ bet, position }: { bet: Bet; position: number }) {
     </article>
   );
 }
-export function RegisterBets({ games, online }: { games: number[][]; online: boolean }) {
+export function RegisterBets({
+  games,
+  online,
+  title = 'Registrar Apostas Realizadas',
+  description,
+  onSaved,
+  onCancel,
+}: {
+  games: number[][];
+  online: boolean;
+  title?: string;
+  description?: string;
+  onSaved?: (result: { added: number; duplicates: number; contest: number }) => void;
+  onCancel?: () => void;
+}) {
   const [target, setTarget] = useState<NextContest | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -342,6 +356,7 @@ export function RegisterBets({ games, online }: { games: number[][]; online: boo
         `${result.added} apostas registradas; ${result.duplicates} já estavam salvas. Consulte Minhas Apostas.`
       );
       setConfirmed(false);
+      onSaved?.({ ...result, contest: target.contest });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao registrar apostas.');
       setTarget(null);
@@ -352,10 +367,22 @@ export function RegisterBets({ games, online }: { games: number[][]; online: boo
   }
   return (
     <section className="generation-body bet-registration" aria-labelledby="register-bets-heading">
-      <h3 id="register-bets-heading">Registrar Apostas Realizadas</h3>
+      <div className="bet-registration-heading">
+        <h3 id="register-bets-heading">{title}</h3>
+        {onCancel && (
+          <button
+            type="button"
+            className="button button-secondary button-compact"
+            disabled={busy}
+            onClick={onCancel}
+          >
+            Cancelar
+          </button>
+        )}
+      </div>
       <p>
-        Selecione na tabela somente os jogos que você apostou.{' '}
-        {games.length.toLocaleString('pt-BR')} selecionados.
+        {description ??
+          `Selecione na tabela somente os jogos que você apostou. ${games.length.toLocaleString('pt-BR')} selecionados.`}
       </p>
       <button
         className="button button-secondary"
@@ -423,6 +450,8 @@ export function Bets({ connection }: { connection: Connection }) {
   } | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [comparisonOpen, setComparisonOpen] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
+  const [duplicateNotice, setDuplicateNotice] = useState('');
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -452,10 +481,14 @@ export function Bets({ connection }: { connection: Connection }) {
   useEffect(() => {
     setSelected([]);
     setComparisonOpen(false);
+    setDuplicating(false);
     setConfirmingDelete(false);
   }, [page, filter, dateFilter]);
   const last = Math.max(0, Math.ceil((data?.total ?? 0) / 30) - 1);
   const selectedBets = data?.rows.filter((bet) => selected.includes(bet.id)) ?? [];
+  const uniqueSelectedGames = Array.from(
+    new Map(selectedBets.map((bet) => [bet.numbers.join('-'), bet.numbers])).values()
+  );
   const selectedContests = Array.from(new Set(selectedBets.map((bet) => bet.contest)));
   const selectedContest = selectedContests.length === 1 ? selectedContests[0] : null;
   const allChecked =
@@ -490,7 +523,9 @@ export function Bets({ connection }: { connection: Connection }) {
       checked ? [...previous, bet.id] : previous.filter((id) => id !== bet.id)
     );
     setComparisonOpen(false);
+    setDuplicating(false);
     setConfirmingDelete(false);
+    setDuplicateNotice('');
   }
 
   async function removeSelectedBets() {
@@ -649,11 +684,26 @@ export function Bets({ connection }: { connection: Connection }) {
                 disabled={!comparableBets.length}
                 onClick={() => {
                   setConfirmingDelete(false);
+                  setDuplicating(false);
                   setComparisonOpen(true);
                 }}
               >
                 Comparar {comparableBets.length || ''} Aposta
                 {comparableBets.length === 1 ? '' : 's'}
+              </button>
+              <button
+                type="button"
+                className="button button-secondary button-compact"
+                aria-expanded={duplicating}
+                disabled={!selected.length || deleting}
+                onClick={() => {
+                  setConfirmingDelete(false);
+                  setComparisonOpen(false);
+                  setDuplicateNotice('');
+                  setDuplicating((open) => !open);
+                }}
+              >
+                Duplicar{selected.length ? ` (${selected.length})` : ''}
               </button>
               {confirmingDelete && selected.length > 0 ? (
                 <>
@@ -686,6 +736,31 @@ export function Bets({ connection }: { connection: Connection }) {
               )}
             </div>
           </div>
+          {duplicateNotice && (
+            <p className="bet-duplicate-notice" role="status">
+              {duplicateNotice}
+            </p>
+          )}
+          {duplicating && uniqueSelectedGames.length > 0 && (
+            <div className="bet-duplicate-panel">
+              <RegisterBets
+                key={uniqueSelectedGames.map((g) => g.join('-')).join('|')}
+                games={uniqueSelectedGames}
+                online={online}
+                title="Duplicar Apostas para Novo Concurso"
+                description={`${uniqueSelectedGames.length} ${uniqueSelectedGames.length === 1 ? 'jogo selecionado' : 'jogos selecionados'} para registrar novamente.`}
+                onCancel={() => setDuplicating(false)}
+                onSaved={(result) => {
+                  setDuplicating(false);
+                  setSelected([]);
+                  setEpoch((n) => n + 1);
+                  setDuplicateNotice(
+                    `${result.added} apostas duplicadas para o concurso ${result.contest} (${result.duplicates} já estavam salvas).`
+                  );
+                }}
+              />
+            </div>
+          )}
           {!data.total ? (
             <p className="generation-body">
               Nenhuma aposta registrada{filter || dateFilter ? ' para os filtros selecionados' : ''}

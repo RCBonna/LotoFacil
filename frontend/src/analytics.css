@@ -649,6 +649,27 @@
 .bets-page .bet-missed > small {
   font-size: 0.6875rem;
 }
+.bet-duplicate-panel {
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+.bet-duplicate-notice {
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text);
+  font-size: 0.8125rem;
+}
+.bet-registration-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+.bet-registration-heading h3 {
+  margin-bottom: 0;
+}
 .bet-comparison-controls {
   display: flex;
   flex-wrap: wrap;

@@ -510,3 +510,13 @@
   - Removido o sublinhado de `.generated-mch-number`, mantendo apenas o destaque em cor âmbar (`oklch(0.86 0.14 82)`).
   - Atualizados o texto da legenda (`.analysis-footnote` para `Dezenas em âmbar = em comum com a MCH`), `Docs/MANUAL-DO-USUARIO.md` e `tests/generation.spec.ts`.
 - **Validação:** `npm run audit:deliver` aprovado e `npx playwright test tests/generation.spec.ts` aprovado (3/3 cenários em 390, 768 e 1440 px, com Axe WCAG 2.1 AA sem violações). Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.13 19:46**. Commit e push autorizados pelo usuário.
+
+### Duplicação de Apostas Selecionadas em Minhas Apostas (14/11/2026 19:18)
+
+- **Duplicação Linear (`frontend/src/Bets.tsx`, `frontend/src/analytics.css`):**
+  - Estendido `RegisterBets` com `title`, `description`, `onSaved` e `onCancel` (`.bet-registration-heading` com botão **Cancelar**).
+  - Adicionado o botão **Duplicar** / **Duplicar (N)** em `bet-section-actions` na seção **Apostas Registradas**, habilitado quando há uma ou mais apostas selecionadas.
+  - Ao acionar **Duplicar (N)**, o painel inline `.bet-duplicate-panel` reutiliza `RegisterBets` com os jogos únicos selecionados (deduplicados por dezenas) para consultar o próximo concurso oficial da Caixa (`GET /api/bets/next`), confirmar o novo registro (`POST /api/bets`), atualizar a listagem, limpar a seleção e exibir confirmação inline (`.bet-duplicate-notice`).
+- **Documentação e Testes:**
+  - Atualizados `Docs/MANUAL-DO-USUARIO.md` e `tests/bets.spec.ts` (cobrindo estado desabilitado/habilitado, consulta do próximo concurso, confirmação e duplicação de 2 apostas selecionadas).
+- **Validação:** `npm run audit:deliver` aprovado e `npx playwright test tests/bets.spec.ts` aprovado (3/3 cenários em 390, 768 e 1440 px, com Axe WCAG 2.1 AA sem violações). Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.14 19:18**. Sem commit/push.

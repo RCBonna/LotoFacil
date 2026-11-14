@@ -149,10 +149,24 @@ for (const width of [390, 768, 1440]) {
       page.getByRole('cell', { name: 'Aguardando Resultado', exact: true })
     ).toBeVisible();
     const comparable = page.getByLabel('Selecionar aposta do concurso 9998');
+    await expect(page.getByRole('button', { name: 'Duplicar', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Excluir', exact: true })).toBeDisabled();
     await comparable.nth(0).check();
     await comparable.nth(1).check();
+    await expect(page.getByRole('button', { name: 'Duplicar (2)', exact: true })).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Excluir (2)', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Duplicar (2)', exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Duplicar Apostas para Novo Concurso' })
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Consultar Próximo Concurso na Caixa' }).click();
+    await page.getByLabel(/Confirmo que já apostei os jogos selecionados/).check();
+    await page.getByRole('button', { name: 'Salvar Apostas no SQLite' }).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'apostas duplicadas para o concurso 9999' })
+    ).toBeVisible();
+    await comparable.nth(0).check();
+    await comparable.nth(1).check();
     await page.getByRole('button', { name: 'Comparar 2 Apostas', exact: true }).click();
     await expect(
       page.getByRole('heading', { name: 'Comparação com o Concurso 9998' })
