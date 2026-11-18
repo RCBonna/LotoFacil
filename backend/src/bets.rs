@@ -1,7 +1,5 @@
 use crate::{
-    ApiResult, db_error,
-    domain::Draw,
-    error,
+    ApiResult, db_error, error,
     jobs::Jobs,
     source::{Caixa, NextContest},
 };
@@ -11,10 +9,10 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{Row, SqliteConnection};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn result_mask() -> String {
     (1..=15)
@@ -40,8 +38,10 @@ pub fn router() -> Router<Jobs> {
     Router::new()
         .route("/bets", get(list).post(save))
         .route("/bets/next", get(next))
+        .route("/bets/prices", get(list_prices).post(save_prices))
         .route("/bets/delete", post(delete_bets))
         .route("/bets/{id}/delete", post(delete_bet))
+        .route("/bets/{id}/prize", post(update_prize))
 }
 
 #[derive(Deserialize)]
@@ -99,6 +99,86 @@ async fn delete_bet(State(jobs): State<Jobs>, Path(id): Path<String>) -> ApiResu
     }
     Ok(Json(json!({"deleted": true, "id": id})))
 }
+
+fn comb(n: usize, k: usize) -> i64 {
+    if k > n {
+        return 0;
+    }
+    let k = k.min(n - k);
+    let mut result = 1i64;
+    for i in 0..k {
+        result = result * (n - i) as i64 / (i + 1) as i64;
+    }
+    result
+}
+
+fn fixed_gain_cents(numbers_count: usize, hits: i64, base_15_cents: i64) -> i64 {
+    if !(11..=13).contains(&hits) || !(15..=20).contains(&numbers_count) {
+        return 0;
+    }
+    let h = hits as usize;
+    let total_misses = numbers_count.saturating_sub(h);
+    let mut total = 0i64;
+    for k in 11..=h {
+        let misses_needed = 15usize.saturating_sub(k);
+        if misses_needed <= total_misses {
+            let mult = match k {
+                11 => 2,
+                12 => 4,
+                13 => 10,
+                _ => 0,
+            };
+            total += comb(h, k) * comb(total_misses, misses_needed) * mult * base_15_cents;
+        }
+    }
+    total
+}
+
+#[derive(Deserialize)]
+struct UpdatePrize {
+    prize_cents: Option<i64>,
+}
+
+async fn update_prize(
+    State(jobs): State<Jobs>,
+    Path(id): Path<String>,
+    Json(input): Json<UpdatePrize>,
+) -> ApiResult<Value> {
+    if id.trim().is_empty() || id.len() > 100 {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_BET_ID",
+            "Identificador de aposta inválido.",
+        ));
+    }
+    if let Some(cents) = input.prize_cents
+        && !(0..=10_000_000_000).contains(&cents)
+    {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_PRIZE",
+            "Informe um valor de prêmio válido.",
+        ));
+    }
+    let result = sqlx::query("UPDATE bets SET prize_cents=? WHERE id=?")
+        .bind(input.prize_cents)
+        .bind(&id)
+        .execute(&jobs.storage.pool)
+        .await
+        .map_err(db_error)?;
+    if result.rows_affected() == 0 {
+        return Err(error(
+            StatusCode::NOT_FOUND,
+            "BET_NOT_FOUND",
+            "Aposta não encontrada no banco local.",
+        ));
+    }
+    Ok(Json(json!({
+        "updated": true,
+        "id": id,
+        "prize_cents": input.prize_cents,
+    })))
+}
 async fn official_next() -> Result<NextContest, (StatusCode, Json<crate::ApiError>)> {
     Caixa::new()
         .map_err(|_| {
@@ -115,6 +195,62 @@ async fn official_next() -> Result<NextContest, (StatusCode, Json<crate::ApiErro
 async fn next() -> ApiResult<NextContest> {
     official_next().await.map(Json)
 }
+fn validate_bet_numbers(numbers: Vec<i64>) -> Result<Vec<u8>, String> {
+    if !(15..=20).contains(&numbers.len()) {
+        return Err("Cada aposta deve ter entre 15 e 20 dezenas.".into());
+    }
+    let mut unique = BTreeSet::new();
+    for number in &numbers {
+        if !(1..=25).contains(number) {
+            return Err("As dezenas da aposta devem estar entre 01 e 25.".into());
+        }
+        if !unique.insert(*number as u8) {
+            return Err("Aposta contém dezenas repetidas.".into());
+        }
+    }
+    Ok(unique.into_iter().collect())
+}
+
+fn default_price_cents(numbers_count: usize) -> i64 {
+    match numbers_count {
+        15 => 350,
+        16 => 5_600,
+        17 => 47_600,
+        18 => 285_600,
+        19 => 1_356_600,
+        20 => 5_426_400,
+        _ => 350,
+    }
+}
+
+async fn resolve_price_cents(
+    tx: &mut SqliteConnection,
+    numbers_count: usize,
+    ref_date: &str,
+) -> Result<i64, sqlx::Error> {
+    let count = numbers_count as i64;
+    if let Some(price) = sqlx::query_scalar::<_, i64>(
+        "SELECT price_cents FROM bet_prices WHERE numbers_count=? AND effective_from<=? ORDER BY effective_from DESC LIMIT 1",
+    )
+    .bind(count)
+    .bind(ref_date)
+    .fetch_optional(&mut *tx)
+    .await?
+    {
+        return Ok(price);
+    }
+    if let Some(price) = sqlx::query_scalar::<_, i64>(
+        "SELECT price_cents FROM bet_prices WHERE numbers_count=? ORDER BY effective_from ASC LIMIT 1",
+    )
+    .bind(count)
+    .fetch_optional(&mut *tx)
+    .await?
+    {
+        return Ok(price);
+    }
+    Ok(default_price_cents(numbers_count))
+}
+
 #[derive(Deserialize)]
 struct Save {
     contest: i64,
@@ -123,6 +259,13 @@ struct Save {
     confirmed: bool,
 }
 async fn save(State(jobs): State<Jobs>, Json(input): Json<Save>) -> ApiResult<Value> {
+    if !(1..=1_000_000).contains(&input.contest) {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_CONTEST",
+            "Informe um concurso válido.",
+        ));
+    }
     if !input.confirmed || input.games.is_empty() || input.games.len() > 10_000 {
         return Err(error(
             StatusCode::BAD_REQUEST,
@@ -132,9 +275,9 @@ async fn save(State(jobs): State<Jobs>, Json(input): Json<Save>) -> ApiResult<Va
     }
     let mut games = BTreeSet::new();
     for numbers in input.games {
-        let draw = Draw::new(input.contest, numbers)
+        let valid = validate_bet_numbers(numbers)
             .map_err(|m| error(StatusCode::BAD_REQUEST, "INVALID_BETS", m))?;
-        games.insert(draw.numbers);
+        games.insert(valid);
     }
     let target = official_next().await?;
     if input.contest != target.contest || input.draw_date != target.draw_date {
@@ -157,13 +300,27 @@ async fn save(State(jobs): State<Jobs>, Json(input): Json<Save>) -> ApiResult<Va
             "O concurso já consta nos resultados locais. Consulte o próximo concurso novamente.",
         ));
     }
+    let today: String = sqlx::query_scalar("SELECT date('now', '-3 hours')")
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    let mut price_cache: BTreeMap<usize, i64> = BTreeMap::new();
     let mut added = 0;
     for numbers in &games {
+        let price_cents = if let Some(&cached) = price_cache.get(&numbers.len()) {
+            cached
+        } else {
+            let resolved = resolve_price_cents(&mut tx, numbers.len(), &today)
+                .await
+                .map_err(db_error)?;
+            price_cache.insert(numbers.len(), resolved);
+            resolved
+        };
         let mask = numbers.iter().fold(0i64, |mask, n| mask | (1 << (n - 1)));
-        let result=sqlx::query("INSERT INTO bets(id,contest,draw_date,numbers,mask,source) VALUES(?,?,?,?,?,?) ON CONFLICT(contest,mask) DO NOTHING")
+        let result=sqlx::query("INSERT INTO bets(id,contest,draw_date,numbers,mask,source,price_cents) VALUES(?,?,?,?,?,?,?) ON CONFLICT(contest,mask) DO NOTHING")
             .bind(uuid::Uuid::new_v4().to_string()).bind(input.contest).bind(&input.draw_date)
             .bind(serde_json::to_string(numbers).expect("integer array"))
-            .bind(mask).bind(&target.source).execute(&mut *tx).await.map_err(db_error)?;
+            .bind(mask).bind(&target.source).bind(price_cents).execute(&mut *tx).await.map_err(db_error)?;
         added += result.rows_affected();
     }
     tx.commit().await.map_err(db_error)?;
@@ -199,24 +356,50 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
         ));
     }
     let mut tx = jobs.storage.pool.begin().await.map_err(db_error)?;
-    let stats_row = sqlx::query(
+    let price_expr = "COALESCE(b.price_cents, (SELECT p.price_cents FROM bet_prices p WHERE p.numbers_count = json_array_length(b.numbers) AND p.effective_from <= date(b.created_at, '-3 hours') ORDER BY p.effective_from DESC LIMIT 1), (SELECT p.price_cents FROM bet_prices p WHERE p.numbers_count = json_array_length(b.numbers) ORDER BY p.effective_from ASC LIMIT 1), 0)";
+    let base15_expr = "COALESCE((SELECT p.price_cents FROM bet_prices p WHERE p.numbers_count = 15 AND p.effective_from <= date(b.created_at, '-3 hours') ORDER BY p.effective_from DESC LIMIT 1), (SELECT p.price_cents FROM bet_prices p WHERE p.numbers_count = 15 ORDER BY p.effective_from ASC LIMIT 1), 350)";
+    let stats_sql = format!(
         "SELECT COUNT(*) total,
-                COUNT(*) FILTER (WHERE hits IS NULL) pending,
-                COUNT(*) FILTER (WHERE hits IS NOT NULL) checked,
-                COUNT(*) FILTER (WHERE hits = 11) h11,
-                COUNT(*) FILTER (WHERE hits = 12) h12,
-                COUNT(*) FILTER (WHERE hits = 13) h13,
-                COUNT(*) FILTER (WHERE hits = 14) h14,
-                COUNT(*) FILTER (WHERE hits = 15) h15
-         FROM bets WHERE (? IS NULL OR contest=?) AND (? IS NULL OR draw_date=?)",
-    )
-    .bind(query.contest)
-    .bind(query.contest)
-    .bind(query.draw_date.as_deref())
-    .bind(query.draw_date.as_deref())
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(db_error)?;
+                COUNT(*) FILTER (WHERE b.hits IS NULL) pending,
+                COUNT(*) FILTER (WHERE b.hits IS NOT NULL) checked,
+                COUNT(*) FILTER (WHERE b.hits = 11) h11,
+                COUNT(*) FILTER (WHERE b.hits = 12) h12,
+                COUNT(*) FILTER (WHERE b.hits = 13) h13,
+                COUNT(*) FILTER (WHERE b.hits = 14) h14,
+                COUNT(*) FILTER (WHERE b.hits = 15) h15,
+                COALESCE(SUM({price_expr}), 0) paid_cents
+         FROM bets b WHERE (? IS NULL OR b.contest=?) AND (? IS NULL OR b.draw_date=?)"
+    );
+    let stats_row = sqlx::query(&stats_sql)
+        .bind(query.contest)
+        .bind(query.contest)
+        .bind(query.draw_date.as_deref())
+        .bind(query.draw_date.as_deref())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    let winning_sql = format!(
+        "SELECT json_array_length(b.numbers) numbers_count, b.hits, b.prize_cents, ({base15_expr}) base15_cents
+         FROM bets b WHERE (? IS NULL OR b.contest=?) AND (? IS NULL OR b.draw_date=?) AND (b.hits >= 11 OR b.prize_cents IS NOT NULL)"
+    );
+    let winning_rows = sqlx::query(&winning_sql)
+        .bind(query.contest)
+        .bind(query.contest)
+        .bind(query.draw_date.as_deref())
+        .bind(query.draw_date.as_deref())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    let mut gain_cents = 0i64;
+    for w in winning_rows {
+        let prize: Option<i64> = w.try_get("prize_cents").map_err(db_error)?;
+        let hits: Option<i64> = w.try_get("hits").map_err(db_error)?;
+        let cnt: i64 = w.try_get("numbers_count").map_err(db_error)?;
+        let base15: i64 = w.try_get("base15_cents").map_err(db_error)?;
+        gain_cents += prize.unwrap_or_else(|| {
+            hits.map_or(0, |h| fixed_gain_cents(cnt.max(0) as usize, h, base15))
+        });
+    }
     let total: i64 = stats_row.try_get("total").map_err(db_error)?;
     let summary = json!({
         "total": total,
@@ -227,6 +410,8 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
         "hits_13": stats_row.try_get::<i64, _>("h13").map_err(db_error)?,
         "hits_14": stats_row.try_get::<i64, _>("h14").map_err(db_error)?,
         "hits_15": stats_row.try_get::<i64, _>("h15").map_err(db_error)?,
+        "paid_cents": stats_row.try_get::<i64, _>("paid_cents").map_err(db_error)?,
+        "gain_cents": gain_cents,
     });
     let limit: i64 = if query.export.unwrap_or(false) {
         10_000
@@ -239,7 +424,7 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
         (page * 30) as i64
     };
     let sql = format!(
-        "SELECT b.*,r.draw_date actual_date,({}) result_mask FROM bets b LEFT JOIN results r ON r.contest=b.contest WHERE (? IS NULL OR b.contest=?) AND (? IS NULL OR b.draw_date=?) ORDER BY b.contest DESC,b.created_at DESC,b.id LIMIT ? OFFSET ?",
+        "SELECT b.*,r.draw_date actual_date,({}) result_mask,({price_expr}) effective_price_cents,({base15_expr}) base15_cents FROM bets b LEFT JOIN results r ON r.contest=b.contest WHERE (? IS NULL OR b.contest=?) AND (? IS NULL OR b.draw_date=?) ORDER BY b.contest DESC,b.created_at DESC,b.id LIMIT ? OFFSET ?",
         result_mask()
     );
     let records = sqlx::query(&sql)
@@ -273,7 +458,12 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
         let missed: Vec<u8> = (1..=25)
             .filter(|n| mask.is_some_and(|m| m & (1 << (n - 1)) != 0) && !numbers.contains(n))
             .collect();
-        rows.push(json!({"id":row.try_get::<String,_>("id").map_err(db_error)?,"contest":row.try_get::<i64,_>("contest").map_err(db_error)?,"draw_date":row.try_get::<String,_>("draw_date").map_err(db_error)?,"created_at":row.try_get::<String,_>("created_at").map_err(db_error)?,"numbers":numbers,"hits":row.try_get::<Option<i64>,_>("hits").map_err(db_error)?,"checked_at":row.try_get::<Option<String>,_>("checked_at").map_err(db_error)?,"actual_date":row.try_get::<Option<String>,_>("actual_date").map_err(db_error)?,"matched":matched,"missed":missed}));
+        let hits: Option<i64> = row.try_get("hits").map_err(db_error)?;
+        let prize_cents: Option<i64> = row.try_get("prize_cents").map_err(db_error)?;
+        let base15_cents: i64 = row.try_get("base15_cents").map_err(db_error)?;
+        let row_gain_cents = prize_cents
+            .unwrap_or_else(|| hits.map_or(0, |h| fixed_gain_cents(numbers.len(), h, base15_cents)));
+        rows.push(json!({"id":row.try_get::<String,_>("id").map_err(db_error)?,"contest":row.try_get::<i64,_>("contest").map_err(db_error)?,"draw_date":row.try_get::<String,_>("draw_date").map_err(db_error)?,"created_at":row.try_get::<String,_>("created_at").map_err(db_error)?,"numbers":numbers,"price_cents":row.try_get::<i64,_>("effective_price_cents").map_err(db_error)?,"prize_cents":prize_cents,"gain_cents":row_gain_cents,"hits":hits,"checked_at":row.try_get::<Option<String>,_>("checked_at").map_err(db_error)?,"actual_date":row.try_get::<Option<String>,_>("actual_date").map_err(db_error)?,"matched":matched,"missed":missed}));
     }
     let dates: Vec<String> =
         sqlx::query_scalar("SELECT DISTINCT draw_date FROM bets ORDER BY draw_date DESC")
@@ -284,4 +474,121 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
     Ok(Json(
         json!({"total":total,"rows":rows,"dates":dates,"summary":summary}),
     ))
+}
+
+#[derive(Deserialize, Serialize)]
+struct PriceEntry {
+    numbers_count: i64,
+    price_cents: i64,
+}
+
+#[derive(Deserialize)]
+struct SavePrices {
+    effective_from: String,
+    prices: Vec<PriceEntry>,
+}
+
+async fn load_prices_payload(tx: &mut SqliteConnection) -> Result<Value, sqlx::Error> {
+    let today: String = sqlx::query_scalar("SELECT date('now', '-3 hours')")
+        .fetch_one(&mut *tx)
+        .await?;
+    let mut current = Vec::with_capacity(6);
+    for count in 15..=20 {
+        let row = sqlx::query(
+            "SELECT effective_from, price_cents FROM bet_prices WHERE numbers_count=? AND effective_from<=? ORDER BY effective_from DESC LIMIT 1",
+        )
+        .bind(count)
+        .bind(&today)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let (effective_from, price_cents) = match row {
+            Some(r) => (
+                r.try_get::<String, _>("effective_from")?,
+                r.try_get::<i64, _>("price_cents")?,
+            ),
+            None => (
+                today.clone(),
+                default_price_cents(count as usize),
+            ),
+        };
+        current.push(json!({
+            "numbers_count": count,
+            "price_cents": price_cents,
+            "effective_from": effective_from,
+        }));
+    }
+    let rows = sqlx::query(
+        "SELECT effective_from, numbers_count, price_cents FROM bet_prices ORDER BY effective_from DESC, numbers_count ASC",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut grouped: BTreeMap<String, Vec<PriceEntry>> = BTreeMap::new();
+    for row in rows {
+        grouped
+            .entry(row.try_get::<String, _>("effective_from")?)
+            .or_default()
+            .push(PriceEntry {
+                numbers_count: row.try_get("numbers_count")?,
+                price_cents: row.try_get("price_cents")?,
+            });
+    }
+    let schedules: Vec<Value> = grouped
+        .into_iter()
+        .rev()
+        .map(|(effective_from, prices)| json!({ "effective_from": effective_from, "prices": prices }))
+        .collect();
+    Ok(json!({
+        "today": today,
+        "current": current,
+        "schedules": schedules,
+    }))
+}
+
+async fn list_prices(State(jobs): State<Jobs>) -> ApiResult<Value> {
+    let mut tx = jobs.storage.pool.begin().await.map_err(db_error)?;
+    let payload = load_prices_payload(&mut tx).await.map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(Json(payload))
+}
+
+async fn save_prices(State(jobs): State<Jobs>, Json(input): Json<SavePrices>) -> ApiResult<Value> {
+    let effective_from = crate::domain::parse_date(&input.effective_from)
+        .map_err(|_| error(StatusCode::BAD_REQUEST, "INVALID_DATE", "Informe uma data de vigência válida."))?;
+    let mut by_count = BTreeMap::new();
+    for entry in &input.prices {
+        if !(15..=20).contains(&entry.numbers_count)
+            || entry.price_cents <= 0
+            || entry.price_cents > 1_000_000_000
+        {
+            return Err(error(
+                StatusCode::BAD_REQUEST,
+                "INVALID_PRICES",
+                "Informe valores positivos para as faixas de 15 a 20 dezenas.",
+            ));
+        }
+        by_count.insert(entry.numbers_count, entry.price_cents);
+    }
+    if by_count.len() != 6 {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_PRICES",
+            "Informe os valores para todas as faixas de 15 a 20 dezenas.",
+        ));
+    }
+    let mut tx = jobs.storage.pool.begin().await.map_err(db_error)?;
+    for (numbers_count, price_cents) in by_count {
+        sqlx::query(
+            "INSERT INTO bet_prices(effective_from, numbers_count, price_cents) VALUES(?,?,?)
+             ON CONFLICT(effective_from, numbers_count) DO UPDATE SET price_cents = excluded.price_cents",
+        )
+        .bind(&effective_from)
+        .bind(numbers_count)
+        .bind(price_cents)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    }
+    let payload = load_prices_payload(&mut tx).await.map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(Json(payload))
 }

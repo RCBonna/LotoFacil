@@ -27,8 +27,25 @@ CREATE TABLE IF NOT EXISTS bets (
     numbers TEXT NOT NULL,
     mask INTEGER NOT NULL CHECK(mask > 0 AND mask < 33554432),
     source TEXT NOT NULL,
+    price_cents INTEGER,
+    prize_cents INTEGER,
     hits INTEGER CHECK(hits BETWEEN 0 AND 15),
     checked_at TEXT,
     UNIQUE(contest, mask)
 );
 CREATE INDEX IF NOT EXISTS bets_contest ON bets(contest);
+
+CREATE TABLE IF NOT EXISTS bet_prices (
+    effective_from TEXT NOT NULL,
+    numbers_count INTEGER NOT NULL CHECK(numbers_count BETWEEN 15 AND 20),
+    price_cents INTEGER NOT NULL CHECK(price_cents > 0),
+    PRIMARY KEY (effective_from, numbers_count)
+);
+
+INSERT OR IGNORE INTO bet_prices(effective_from, numbers_count, price_cents) VALUES
+    ('2020-01-01', 15, 350),
+    ('2020-01-01', 16, 5600),
+    ('2020-01-01', 17, 47600),
+    ('2020-01-01', 18, 285600),
+    ('2020-01-01', 19, 1356600),
+    ('2020-01-01', 20, 5426400);

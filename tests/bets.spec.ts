@@ -16,6 +16,38 @@ for (const width of [390, 768, 1440]) {
       draw_date: string;
     } | null = null;
     await page.route('**/api/bets/next', (route) => route.fulfill({ json: target }));
+    const priceSchedules: Array<{
+      effective_from: string;
+      prices: Array<{ numbers_count: number; price_cents: number }>;
+    }> = [
+      {
+        effective_from: '2020-01-01',
+        prices: [
+          { numbers_count: 15, price_cents: 350 },
+          { numbers_count: 16, price_cents: 5600 },
+          { numbers_count: 17, price_cents: 47600 },
+          { numbers_count: 18, price_cents: 285600 },
+          { numbers_count: 19, price_cents: 1356600 },
+          { numbers_count: 20, price_cents: 5426400 },
+        ],
+      },
+    ];
+    await page.route('**/api/bets/prices', async (route) => {
+      if (route.request().method() === 'POST') {
+        const body = route.request().postDataJSON();
+        priceSchedules.unshift(body);
+      }
+      await route.fulfill({
+        json: {
+          today: '2026-11-18',
+          current: priceSchedules[priceSchedules.length - 1].prices.map((p) => ({
+            ...p,
+            effective_from: '2020-01-01',
+          })),
+          schedules: priceSchedules,
+        },
+      });
+    });
     await page.route(/\/api\/bets(?:\?.*)?$/, async (route) => {
       if (route.request().method() === 'POST') {
         saved = route.request().postDataJSON();
@@ -31,6 +63,8 @@ for (const width of [390, 768, 1440]) {
               draw_date: '2026-12-31',
               created_at: '2026-11-05T20:00:00Z',
               numbers: Array.from({ length: 15 }, (_, i) => i + 1),
+              price_cents: 350,
+              gain_cents: 700,
               hits: 11,
               matched: Array.from({ length: 11 }, (_, i) => i + 1),
               missed: [16, 17, 18, 19],
@@ -43,6 +77,8 @@ for (const width of [390, 768, 1440]) {
               draw_date: '2026-12-31',
               created_at: '2026-11-05T20:00:00Z',
               numbers: Array.from({ length: 15 }, (_, i) => i + 5),
+              price_cents: 350,
+              gain_cents: 0,
               hits: 10,
               matched: Array.from({ length: 10 }, (_, i) => i + 5),
               missed: [1, 2, 3, 4, 16],
@@ -86,7 +122,7 @@ for (const width of [390, 768, 1440]) {
     await expect(page.getByRole('button', { name: 'Exportar CSV' })).toBeEnabled();
     await page.getByRole('checkbox', { name: 'Selecionar todos os jogos gerados' }).check();
     await page.getByRole('button', { name: 'Consultar Próximo Concurso na Caixa' }).click();
-    await expect(page.getByRole('button', { name: 'Salvar Apostas no SQLite' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Salvar Apostas' })).toBeDisabled();
     await page
       .getByLabel('Confirmo que já apostei os jogos selecionados para o concurso 9999.')
       .check();
@@ -94,7 +130,7 @@ for (const width of [390, 768, 1440]) {
       .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
       .analyze();
     expect(axe.violations).toEqual([]);
-    await page.getByRole('button', { name: 'Salvar Apostas no SQLite' }).click();
+    await page.getByRole('button', { name: 'Salvar Apostas' }).click();
     await expect(
       page.getByRole('status').filter({ hasText: '2 apostas registradas' })
     ).toBeVisible();
@@ -161,10 +197,39 @@ for (const width of [390, 768, 1440]) {
     ).toBeVisible();
     await page.getByRole('button', { name: 'Consultar Próximo Concurso na Caixa' }).click();
     await page.getByLabel(/Confirmo que já apostei os jogos selecionados/).check();
-    await page.getByRole('button', { name: 'Salvar Apostas no SQLite' }).click();
+    await page.getByRole('button', { name: 'Salvar Apostas' }).click();
     await expect(
       page.getByRole('status').filter({ hasText: 'apostas duplicadas para o concurso 9999' })
     ).toBeVisible();
+    await page.getByRole('button', { name: 'Criar Jogo', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Criar Jogo Manualmente' })).toBeVisible();
+    for (const num of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 24, 25]) {
+      const label = String(num).padStart(2, '0');
+      await page.getByRole('button', { name: `Dezena ${label}`, exact: true }).click();
+    }
+    await expect(page.locator('.bet-create-panel .comparison-board .is-drawn')).toHaveCount(16);
+    await page.getByRole('button', { name: 'Consultar Próximo Concurso na Caixa' }).click();
+    await page.getByLabel(/Confirmo que já apostei os jogos selecionados/).check();
+    await page.getByRole('button', { name: 'Salvar Apostas' }).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'jogo(s) registrado(s) para o concurso 9999' })
+    ).toBeVisible();
+    await expect(page.locator('.bets-summary-strip')).toContainText('Valor pago');
+    await expect(page.locator('.bets-summary-strip')).toContainText('Valor ganho');
+    await expect(page.locator('.bets-summary-strip')).toContainText('7,00');
+    await expect(page.locator('.bets-summary-strip')).not.toContainText('R$');
+    await expect(page.getByRole('columnheader', { name: 'Ganho', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Tabela de Preços', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Tabela de Preços e Vigência' })).toBeVisible();
+    await page.getByLabel('Válido a partir de').fill('2099-01-01');
+    await page.getByLabel('Valor para 15 dezenas em reais').fill('4,00');
+    await expect(page.getByLabel('Valor para 16 dezenas em reais')).toHaveValue('64,00');
+    await expect(page.getByLabel('Valor para 18 dezenas em reais')).toHaveValue('3.264,00');
+    await page.getByRole('button', { name: 'Salvar Nova Vigência' }).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Vigência a partir de 01/01/2099 salva' })
+    ).toBeVisible();
+    await page.locator('.bet-prices-panel').getByRole('button', { name: 'Fechar' }).click();
     await comparable.nth(0).check();
     await comparable.nth(1).check();
     await page.getByRole('button', { name: 'Comparar 2 Apostas', exact: true }).click();

@@ -17,6 +17,8 @@ interface BetSummary {
   hits_13: number;
   hits_14: number;
   hits_15: number;
+  paid_cents?: number;
+  gain_cents?: number;
 }
 interface Bet {
   id: string;
@@ -24,16 +26,63 @@ interface Bet {
   draw_date: string;
   created_at: string;
   numbers: number[];
+  price_cents?: number;
+  prize_cents?: number | null;
+  gain_cents?: number;
   hits: number | null;
   matched: number[];
   missed: number[];
   actual_date: string | null;
   checked_at: string | null;
 }
+interface BetPriceItem {
+  numbers_count: number;
+  price_cents: number;
+  effective_from?: string;
+}
+interface BetPricesResponse {
+  today: string;
+  current: BetPriceItem[];
+  schedules: Array<{ effective_from: string; prices: BetPriceItem[] }>;
+}
 
 const primes = new Set([2, 3, 5, 7, 11, 13, 17, 19, 23]);
 const fibonacci = new Set([1, 2, 3, 5, 8, 13, 21]);
 const frame = new Set([1, 2, 3, 4, 5, 6, 10, 11, 15, 16, 20, 21, 22, 23, 24, 25]);
+const BET_COUNTS = [15, 16, 17, 18, 19, 20] as const;
+const PRICE_MULTIPLIERS: Record<number, number> = {
+  15: 1,
+  16: 16,
+  17: 136,
+  18: 816,
+  19: 3876,
+  20: 15504,
+};
+const DEFAULT_PRICES_CENTS: Record<number, number> = {
+  15: 350,
+  16: 5600,
+  17: 47600,
+  18: 285600,
+  19: 1356600,
+  20: 5426400,
+};
+
+const amountFormatter = new Intl.NumberFormat('pt-BR', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const formatBrl = (cents: number) => amountFormatter.format(cents / 100);
+const centsToInput = (cents: number) => amountFormatter.format(cents / 100);
+const parseBrlInputToCents = (value: string): number | null => {
+  const cleaned = value.trim().replace(/\s+/g, '');
+  if (!cleaned) return null;
+  const normalized = cleaned.includes(',')
+    ? cleaned.replaceAll('.', '').replace(',', '.')
+    : cleaned;
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return Math.round(parsed * 100);
+};
 
 const date = (value: string) => value.split('-').reverse().join('/');
 const timestamp = (value: string) =>
@@ -418,7 +467,7 @@ export function RegisterBets({
             disabled={!online || busy || !confirmed || !games.length}
             onClick={() => void save()}
           >
-            Salvar Apostas no SQLite
+            Salvar Apostas
           </button>
         </>
       )}
@@ -434,6 +483,176 @@ export function RegisterBets({
     </section>
   );
 }
+
+function BetPricesPanel({
+  pricesData,
+  online,
+  notice,
+  onClose,
+  onSaved,
+}: {
+  pricesData: BetPricesResponse | null;
+  online: boolean;
+  notice: string;
+  onClose: () => void;
+  onSaved: (updated: BetPricesResponse, effectiveFrom: string) => void;
+}) {
+  const initialMap: Record<number, string> = {};
+  for (const count of BET_COUNTS) {
+    const found = pricesData?.current.find((item) => item.numbers_count === count);
+    initialMap[count] = centsToInput(found?.price_cents ?? DEFAULT_PRICES_CENTS[count]);
+  }
+  const [effectiveFrom, setEffectiveFrom] = useState(
+    pricesData?.today ?? new Date().toISOString().slice(0, 10)
+  );
+  const [inputs, setInputs] = useState<Record<number, string>>(initialMap);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  function updatePriceInput(count: number, value: string) {
+    setInputs((previous) => {
+      const next = { ...previous, [count]: value };
+      if (count === 15) {
+        const baseCents = parseBrlInputToCents(value);
+        if (baseCents !== null) {
+          for (const extra of BET_COUNTS) {
+            if (extra !== 15) {
+              next[extra] = centsToInput(baseCents * PRICE_MULTIPLIERS[extra]);
+            }
+          }
+        }
+      }
+      return next;
+    });
+  }
+
+  async function saveSchedule(event: React.FormEvent) {
+    event.preventDefault();
+    setError('');
+    if (!effectiveFrom) {
+      setError('Informe a data de início da vigência.');
+      return;
+    }
+    const entries: BetPriceItem[] = [];
+    for (const count of BET_COUNTS) {
+      const cents = parseBrlInputToCents(inputs[count] ?? '');
+      if (cents === null) {
+        setError(`Informe um valor válido em reais para ${count} dezenas.`);
+        return;
+      }
+      entries.push({ numbers_count: count, price_cents: cents });
+    }
+    setSaving(true);
+    try {
+      const updated = await request<BetPricesResponse>('/bets/prices', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ effective_from: effectiveFrom, prices: entries }),
+      });
+      onSaved(updated, effectiveFrom);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao salvar a tabela de preços.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="bet-create-panel bet-prices-panel" aria-labelledby="bet-prices-heading">
+      <div className="bet-create-heading">
+        <div>
+          <h3 id="bet-prices-heading">Tabela de Preços e Vigência</h3>
+          <p>
+            Os novos valores valem somente para apostas registradas a partir da data informada;
+            jogos anteriores mantêm o preço da época.
+          </p>
+        </div>
+        <button type="button" className="button button-secondary button-compact" onClick={onClose}>
+          Fechar
+        </button>
+      </div>
+      {pricesData && (
+        <dl className="bets-summary-strip bet-prices-current" aria-label="Valores vigentes hoje">
+          {pricesData.current.map((item) => (
+            <div key={item.numbers_count}>
+              <dt>{item.numbers_count} dezenas</dt>
+              <dd>{formatBrl(item.price_cents)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <form className="bet-prices-form" onSubmit={(e) => void saveSchedule(e)}>
+        <div className="bet-prices-grid">
+          <label className="field">
+            <span>Válido a partir de</span>
+            <input
+              type="date"
+              value={effectiveFrom}
+              onChange={(e) => setEffectiveFrom(e.target.value)}
+              required
+            />
+          </label>
+          {BET_COUNTS.map((count) => (
+            <label className="field" key={count}>
+              <span>{count} dezenas</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                className="bet-price-input"
+                value={inputs[count] ?? ''}
+                onChange={(e) => updatePriceInput(count, e.target.value)}
+                onBlur={() => {
+                  const parsed = parseBrlInputToCents(inputs[count] ?? '');
+                  if (parsed !== null) {
+                    setInputs((previous) => ({ ...previous, [count]: centsToInput(parsed) }));
+                  }
+                }}
+                aria-label={`Valor para ${count} dezenas em reais`}
+              />
+            </label>
+          ))}
+        </div>
+        <div className="bet-create-actions">
+          <button
+            type="submit"
+            className="button button-primary button-compact"
+            disabled={!online || saving}
+          >
+            {saving ? 'Salvando…' : 'Salvar Nova Vigência'}
+          </button>
+        </div>
+        {error && (
+          <p role="alert" className="generation-error">
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p role="status" className="bet-duplicate-notice">
+            {notice}
+          </p>
+        )}
+      </form>
+      {pricesData && pricesData.schedules.length > 0 && (
+        <div className="bet-create-queue" aria-label="Vigências cadastradas">
+          <strong>Vigências cadastradas:</strong>
+          <ul>
+            {pricesData.schedules.map((schedule) => (
+              <li key={schedule.effective_from}>
+                <span>
+                  Desde {date(schedule.effective_from)}:{' '}
+                  {schedule.prices
+                    .map((item) => `${item.numbers_count} dez = ${formatBrl(item.price_cents)}`)
+                    .join(' · ')}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function Bets({ connection }: { connection: Connection }) {
   const online = connection.state === 'online';
   const [page, setPage] = useState(0);
@@ -450,11 +669,20 @@ export function Bets({ connection }: { connection: Connection }) {
   } | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [comparisonOpen, setComparisonOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [pricingOpen, setPricingOpen] = useState(false);
+  const [pricingNotice, setPricingNotice] = useState('');
+  const [pricesData, setPricesData] = useState<BetPricesResponse | null>(null);
+  const [draftNumbers, setDraftNumbers] = useState<number[]>([]);
+  const [draftGames, setDraftGames] = useState<number[][]>([]);
   const [duplicating, setDuplicating] = useState(false);
   const [duplicateNotice, setDuplicateNotice] = useState('');
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [editingPrizeId, setEditingPrizeId] = useState<string | null>(null);
+  const [prizeInput, setPrizeInput] = useState('');
+  const [savingPrize, setSavingPrize] = useState(false);
   const comparisonPanel = useRef<HTMLElement>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -478,6 +706,20 @@ export function Bets({ connection }: { connection: Connection }) {
         });
     return () => controller.abort();
   }, [online, page, filter, dateFilter, epoch, connection.summary?.revision]);
+  useEffect(() => {
+    const controller = new AbortController();
+    if (online)
+      void request<BetPricesResponse>('/bets/prices', { signal: controller.signal })
+        .then((result) => {
+          if (!controller.signal.aborted && Array.isArray(result.current)) {
+            setPricesData(result);
+          }
+        })
+        .catch(() => {
+          // Mantém valores padrão em memória caso o serviço esteja offline
+        });
+    return () => controller.abort();
+  }, [online]);
   useEffect(() => {
     setSelected([]);
     setComparisonOpen(false);
@@ -518,15 +760,56 @@ export function Bets({ connection }: { connection: Connection }) {
     return () => window.cancelAnimationFrame(frame);
   }, [comparisonOpen, comparableBets.length]);
 
+  const priceForCount = (count: number) =>
+    pricesData?.current.find((item) => item.numbers_count === count)?.price_cents ??
+    DEFAULT_PRICES_CENTS[count] ??
+    DEFAULT_PRICES_CENTS[15];
+
   function toggleBet(bet: Bet, checked: boolean) {
     setSelected((previous) =>
       checked ? [...previous, bet.id] : previous.filter((id) => id !== bet.id)
     );
     setComparisonOpen(false);
+    setCreating(false);
+    setPricingOpen(false);
     setDuplicating(false);
     setConfirmingDelete(false);
     setDuplicateNotice('');
   }
+
+  function toggleDraftNumber(number: number) {
+    setDraftNumbers((previous) => {
+      if (previous.includes(number)) {
+        return previous.filter((item) => item !== number);
+      }
+      if (previous.length >= 20) {
+        return previous;
+      }
+      return [...previous, number].sort((a, b) => a - b);
+    });
+  }
+
+  function addDraftGame() {
+    if (draftNumbers.length < 15 || draftNumbers.length > 20) return;
+    const key = draftNumbers.join('-');
+    setDraftGames((previous) =>
+      previous.some((game) => game.join('-') === key) ? previous : [...previous, draftNumbers]
+    );
+    setDraftNumbers([]);
+  }
+
+  function removeDraftGame(index: number) {
+    setDraftGames((previous) => previous.filter((_, itemIndex) => itemIndex !== index));
+  }
+
+  const gamesToCreate = Array.from(
+    new Map(
+      [
+        ...draftGames,
+        ...(draftNumbers.length >= 15 && draftNumbers.length <= 20 ? [draftNumbers] : []),
+      ].map((game) => [game.join('-'), game])
+    ).values()
+  );
 
   async function removeSelectedBets() {
     if (!selected.length) return;
@@ -547,6 +830,31 @@ export function Bets({ connection }: { connection: Connection }) {
       setError(e instanceof Error ? e.message : 'Falha ao excluir as apostas selecionadas.');
     } finally {
       setDeleting(false);
+    }
+  }
+
+  async function saveBetPrize(betId: string) {
+    const trimmed = prizeInput.trim();
+    const cents = trimmed ? parseBrlInputToCents(trimmed) : null;
+    if (trimmed && cents === null) {
+      setError('Informe um valor de ganho válido (ex.: 1.896,35).');
+      return;
+    }
+    setSavingPrize(true);
+    setError('');
+    try {
+      await request(`/bets/${encodeURIComponent(betId)}/prize`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prize_cents: cents }),
+      });
+      setEditingPrizeId(null);
+      setPrizeInput('');
+      setEpoch((n) => n + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao salvar o ganho da aposta.');
+    } finally {
+      setSavingPrize(false);
     }
   }
 
@@ -573,12 +881,15 @@ export function Bets({ connection }: { connection: Connection }) {
           .replace(/^[=+@\-\t\r]/, "'$&")
           .replaceAll('"', '""') +
         '"';
+      const maxNumbers = Math.max(15, ...rows.map((b) => b.numbers.length));
       const header = [
         'Concurso',
         'Data Prevista',
         'Data do Sorteio',
         'Acertos',
-        ...Array.from({ length: 15 }, (_, i) => `Dezena ${i + 1}`),
+        'Valor Pago',
+        'Valor Ganho',
+        ...Array.from({ length: maxNumbers }, (_, i) => `Dezena ${i + 1}`),
         'Acertadas',
         'Sorteadas Fora da Aposta',
         'Registrada em',
@@ -588,7 +899,11 @@ export function Bets({ connection }: { connection: Connection }) {
         date(b.draw_date),
         b.actual_date ? date(b.actual_date) : 'Aguardando Resultado',
         b.hits === null ? 'Aguardando Resultado' : b.hits,
-        ...b.numbers.map((n) => String(n).padStart(2, '0')),
+        formatBrl(b.price_cents ?? priceForCount(b.numbers.length)),
+        formatBrl(b.gain_cents ?? 0),
+        ...Array.from({ length: maxNumbers }, (_, i) =>
+          b.numbers[i] !== undefined ? String(b.numbers[i]).padStart(2, '0') : ''
+        ),
         b.matched.map((n) => String(n).padStart(2, '0')).join(' '),
         b.missed.map((n) => String(n).padStart(2, '0')).join(' '),
         timestamp(b.created_at),
@@ -674,6 +989,39 @@ export function Bets({ connection }: { connection: Connection }) {
               <button
                 type="button"
                 className="button button-secondary button-compact"
+                aria-expanded={creating}
+                disabled={deleting}
+                onClick={() => {
+                  setConfirmingDelete(false);
+                  setComparisonOpen(false);
+                  setPricingOpen(false);
+                  setDuplicating(false);
+                  setDuplicateNotice('');
+                  setCreating((open) => !open);
+                }}
+              >
+                Criar Jogo
+              </button>
+              <button
+                type="button"
+                className="button button-secondary button-compact"
+                aria-expanded={pricingOpen}
+                disabled={deleting}
+                onClick={() => {
+                  setConfirmingDelete(false);
+                  setComparisonOpen(false);
+                  setCreating(false);
+                  setDuplicating(false);
+                  setDuplicateNotice('');
+                  setPricingNotice('');
+                  setPricingOpen((open) => !open);
+                }}
+              >
+                Tabela de Preços
+              </button>
+              <button
+                type="button"
+                className="button button-secondary button-compact"
                 disabled={!data.total || exporting}
                 onClick={() => void exportCsv()}
               >
@@ -684,6 +1032,8 @@ export function Bets({ connection }: { connection: Connection }) {
                 disabled={!comparableBets.length}
                 onClick={() => {
                   setConfirmingDelete(false);
+                  setCreating(false);
+                  setPricingOpen(false);
                   setDuplicating(false);
                   setComparisonOpen(true);
                 }}
@@ -699,6 +1049,8 @@ export function Bets({ connection }: { connection: Connection }) {
                 onClick={() => {
                   setConfirmingDelete(false);
                   setComparisonOpen(false);
+                  setCreating(false);
+                  setPricingOpen(false);
                   setDuplicateNotice('');
                   setDuplicating((open) => !open);
                 }}
@@ -740,6 +1092,178 @@ export function Bets({ connection }: { connection: Connection }) {
             <p className="bet-duplicate-notice" role="status">
               {duplicateNotice}
             </p>
+          )}
+          {creating && (
+            <section className="bet-create-panel" aria-labelledby="create-bet-heading">
+              <div className="bet-create-heading">
+                <div>
+                  <h3 id="create-bet-heading">Criar Jogo Manualmente</h3>
+                  <p>
+                    Marque de 15 a 20 dezenas no volante Caixa e acompanhe o espelho em tempo real
+                    antes de registrar.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="button button-secondary button-compact"
+                  onClick={() => setCreating(false)}
+                >
+                  Fechar
+                </button>
+              </div>
+              <div className="bet-create-boards">
+                <div className="bet-create-interactive">
+                  <div
+                    className="caixa-ticket-slip"
+                    aria-label="Volante interativo no formato do app Caixa"
+                  >
+                    <div className="caixa-ticket-brand">
+                      <strong>lotofácil</strong>
+                      <span>Jogo {String(draftGames.length + 1).padStart(2, '0')}</span>
+                    </div>
+                    <div className="caixa-ticket-controls">
+                      <strong>{draftNumbers.length} números</strong>
+                      <span>
+                        {draftNumbers.length >= 15
+                          ? formatBrl(priceForCount(draftNumbers.length))
+                          : 'Marque 15 a 20'}
+                      </span>
+                    </div>
+                    <p>Selecione os números:</p>
+                    <div className="caixa-ticket-grid">
+                      {Array.from({ length: 25 }, (_, index) => {
+                        const number = index + 1;
+                        const label = String(number).padStart(2, '0');
+                        const isPicked = draftNumbers.includes(number);
+                        return (
+                          <button
+                            type="button"
+                            key={number}
+                            className={isPicked ? 'is-picked' : ''}
+                            aria-pressed={isPicked}
+                            aria-label={`Dezena ${label}`}
+                            disabled={!isPicked && draftNumbers.length >= 20}
+                            onClick={() => toggleDraftNumber(number)}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="bet-create-actions">
+                    <button
+                      type="button"
+                      className="button button-secondary button-compact"
+                      disabled={draftNumbers.length === 0}
+                      onClick={() => setDraftNumbers([])}
+                    >
+                      Limpar
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-secondary button-compact"
+                      disabled={draftNumbers.length < 15 || draftNumbers.length > 20}
+                      onClick={addDraftGame}
+                    >
+                      + Adicionar Outro Jogo
+                    </button>
+                  </div>
+                </div>
+                <section className="comparison-slip" aria-label="Espelho do volante">
+                  <h3>Espelho do Volante · Conferência</h3>
+                  <LotterySlip>
+                    <div
+                      className="lottery-board comparison-board"
+                      aria-label="Espelho do volante: dezenas de 1 a 25"
+                    >
+                      {Array.from({ length: 25 }, (_, index) => {
+                        const number = index + 1;
+                        return (
+                          <span
+                            key={number}
+                            className={draftNumbers.includes(number) ? 'is-drawn' : ''}
+                          >
+                            {String(number).padStart(2, '0')}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </LotterySlip>
+                  <p className="comparison-slip-caption">
+                    {draftNumbers.length >= 15
+                      ? `${draftNumbers.length} dezenas marcadas (${formatBrl(priceForCount(draftNumbers.length))}).`
+                      : `${draftNumbers.length} de 15–20 dezenas marcadas.`}
+                  </p>
+                </section>
+              </div>
+              {draftGames.length > 0 && (
+                <div className="bet-create-queue" aria-label="Jogos adicionados à lista">
+                  <strong>
+                    Jogos na lista ({draftGames.length} {draftGames.length === 1 ? 'jogo' : 'jogos'}
+                    ):
+                  </strong>
+                  <ul>
+                    {draftGames.map((game, index) => (
+                      <li key={game.join('-')}>
+                        <span>
+                          Jogo {String(index + 1).padStart(2, '0')} ({game.length} dez ·{' '}
+                          {formatBrl(priceForCount(game.length))}):{' '}
+                          {game.map((n) => String(n).padStart(2, '0')).join(' ')}
+                        </span>
+                        <button
+                          type="button"
+                          className="button button-secondary button-compact"
+                          onClick={() => removeDraftGame(index)}
+                        >
+                          Remover
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {gamesToCreate.length > 0 ? (
+                <RegisterBets
+                  key={`create-${gamesToCreate.map((g) => g.join('-')).join('|')}`}
+                  games={gamesToCreate}
+                  online={online}
+                  title="Registrar Jogo Criado"
+                  description={`${gamesToCreate.length} ${gamesToCreate.length === 1 ? 'jogo pronto' : 'jogos prontos'} para registrar (${formatBrl(gamesToCreate.reduce((sum, g) => sum + priceForCount(g.length), 0))}).`}
+                  onCancel={() => setCreating(false)}
+                  onSaved={(result) => {
+                    setCreating(false);
+                    setDraftNumbers([]);
+                    setDraftGames([]);
+                    setEpoch((n) => n + 1);
+                    setDuplicateNotice(
+                      `${result.added} jogo(s) registrado(s) para o concurso ${result.contest} (${result.duplicates} já estavam salvas).`
+                    );
+                  }}
+                />
+              ) : (
+                <p className="bet-create-hint" role="status">
+                  Marque de 15 a 20 dezenas no volante acima para habilitar o registro no próximo
+                  concurso.
+                </p>
+              )}
+            </section>
+          )}
+          {pricingOpen && (
+            <BetPricesPanel
+              pricesData={pricesData}
+              online={online}
+              notice={pricingNotice}
+              onClose={() => {
+                setPricingOpen(false);
+                setPricingNotice('');
+              }}
+              onSaved={(updated, effectiveFrom) => {
+                setPricesData(updated);
+                setPricingNotice(`Vigência a partir de ${date(effectiveFrom)} salva no SQLite.`);
+                setEpoch((n) => n + 1);
+              }}
+            />
           )}
           {duplicating && uniqueSelectedGames.length > 0 && (
             <div className="bet-duplicate-panel">
@@ -802,6 +1326,28 @@ export function Bets({ connection }: { connection: Connection }) {
                     <dt>15 acertos</dt>
                     <dd>{summary.hits_15.toLocaleString('pt-BR')}</dd>
                   </div>
+                  <div className="is-outflow">
+                    <dt>Valor pago</dt>
+                    <dd>
+                      {formatBrl(
+                        summary.paid_cents ??
+                          data.rows.reduce(
+                            (acc, row) =>
+                              acc + (row.price_cents ?? priceForCount(row.numbers.length)),
+                            0
+                          )
+                      )}
+                    </dd>
+                  </div>
+                  <div className="is-inflow">
+                    <dt>Valor ganho</dt>
+                    <dd>
+                      {formatBrl(
+                        summary.gain_cents ??
+                          data.rows.reduce((acc, row) => acc + (row.gain_cents ?? 0), 0)
+                      )}
+                    </dd>
+                  </div>
                 </dl>
               )}
               <div
@@ -818,6 +1364,7 @@ export function Bets({ connection }: { connection: Connection }) {
                     <col className="bets-column-date" />
                     <col className="bets-column-date" />
                     <col className="bets-column-hits" />
+                    <col className="bets-column-gain" />
                     <col className="bets-column-registered" />
                   </colgroup>
                   <thead>
@@ -830,6 +1377,7 @@ export function Bets({ connection }: { connection: Connection }) {
                       <th>Data Prevista</th>
                       <th>Data do Sorteio</th>
                       <th>Acertos</th>
+                      <th>Ganho</th>
                       <th>Registrada em</th>
                     </tr>
                   </thead>
@@ -888,6 +1436,65 @@ export function Bets({ connection }: { connection: Connection }) {
                         <td>{date(b.draw_date)}</td>
                         <td>{b.actual_date ? date(b.actual_date) : '—'}</td>
                         <td>{b.hits === null ? 'Aguardando Resultado' : `${b.hits} acertos`}</td>
+                        <td className="bet-gain-cell">
+                          {b.hits === 14 || b.hits === 15 ? (
+                            editingPrizeId === b.id ? (
+                              <div className="bet-prize-editor">
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  className="bet-price-input bet-prize-inline-input"
+                                  value={prizeInput}
+                                  disabled={savingPrize}
+                                  onChange={(e) => setPrizeInput(e.target.value)}
+                                  aria-label={`Valor do ganho para aposta do concurso ${b.contest}`}
+                                  placeholder="0,00"
+                                />
+                                <button
+                                  type="button"
+                                  className="button button-primary button-compact"
+                                  disabled={savingPrize}
+                                  onClick={() => void saveBetPrize(b.id)}
+                                >
+                                  OK
+                                </button>
+                                <button
+                                  type="button"
+                                  className="button button-secondary button-compact"
+                                  disabled={savingPrize}
+                                  onClick={() => {
+                                    setEditingPrizeId(null);
+                                    setPrizeInput('');
+                                  }}
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="bet-prize-display">
+                                {(b.gain_cents ?? 0) > 0 && (
+                                  <span className="bet-gain-value">
+                                    {formatBrl(b.gain_cents ?? 0)}
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  className="button button-secondary button-compact"
+                                  onClick={() => {
+                                    setEditingPrizeId(b.id);
+                                    setPrizeInput(b.prize_cents ? centsToInput(b.prize_cents) : '');
+                                  }}
+                                >
+                                  {(b.gain_cents ?? 0) > 0 ? 'Editar' : 'Informar'}
+                                </button>
+                              </div>
+                            )
+                          ) : (b.gain_cents ?? 0) > 0 ? (
+                            <span className="bet-gain-value">{formatBrl(b.gain_cents ?? 0)}</span>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
                         <td>{timestamp(b.created_at)}</td>
                       </tr>
                     ))}

@@ -386,11 +386,13 @@
   gap: 10px;
   padding: 0 16px 20px;
 }
-.caixa-ticket-grid span {
+.caixa-ticket-grid span,
+.caixa-ticket-grid button {
   display: grid;
   place-items: center;
   aspect-ratio: 1;
   min-width: 0;
+  padding: 0;
   border: 1px solid oklch(0.28 0.01 260);
   border-radius: 50%;
   background: var(--color-white);
@@ -398,11 +400,51 @@
   font-size: 0.875rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
 }
-.caixa-ticket-grid span.is-picked {
+.caixa-ticket-grid button {
+  cursor: pointer;
+}
+.caixa-ticket-grid button:hover:not(:disabled) {
+  border-color: oklch(0.46 0.16 325);
+  background: oklch(0.95 0.03 325);
+}
+.caixa-ticket-grid button:focus-visible {
+  outline: 2px solid var(--color-action);
+  outline-offset: 2px;
+}
+.caixa-ticket-grid button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.caixa-ticket-grid span.is-picked,
+.caixa-ticket-grid button.is-picked {
   color: var(--color-white);
   border-color: oklch(0.46 0.16 325);
   background: oklch(0.46 0.16 325);
+}
+.caixa-ticket-grid button.is-picked:hover:not(:disabled) {
+  background: oklch(0.4 0.16 325);
+  border-color: oklch(0.4 0.16 325);
+}
+.caixa-ticket-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  margin-top: 14px;
+}
+.caixa-ticket-selected {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8125rem;
+  color: var(--color-text);
+  cursor: pointer;
 }
 .caixa-ticket-note {
   max-width: 50ch;

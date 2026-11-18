@@ -159,8 +159,10 @@ export function Generation({ connection }: { connection: Connection }) {
   const [epoch, setEpoch] = useState(0);
   const [followRun, setFollowRun] = useState(true);
   const [page, setPage] = useState(0);
-  const [ticket, setTicket] = useState<{ index: number; numbers: number[] } | null>(null);
+  const [ticketIndex, setTicketIndex] = useState<number | null>(null);
   const ticketDialog = useRef<HTMLDialogElement>(null);
+  const ticketGame = ticketIndex !== null && run ? (run.games[ticketIndex] ?? null) : null;
+  const totalGames = run?.games.length ?? 0;
   const online = connection.state === 'online';
   const running = run?.state === 'running';
   useEffect(() => {
@@ -197,9 +199,9 @@ export function Generation({ connection }: { connection: Connection }) {
   useEffect(() => {
     const dialog = ticketDialog.current;
     if (!dialog) return;
-    if (ticket && !dialog.open) dialog.showModal();
-    if (!ticket && dialog.open) dialog.close();
-  }, [ticket]);
+    if (ticketGame && !dialog.open) dialog.showModal();
+    if (!ticketGame && dialog.open) dialog.close();
+  }, [ticketGame]);
   function resetSteps() {
     setSelectedGames([]);
     setFollowRun(false);
@@ -208,7 +210,7 @@ export function Generation({ connection }: { connection: Connection }) {
     setPreview(null);
     setNotice('');
     setError('');
-    setTicket(null);
+    setTicketIndex(null);
   }
   function edit(value: string) {
     setSelectedExample(null);
@@ -241,8 +243,13 @@ export function Generation({ connection }: { connection: Connection }) {
       setSuggesting(false);
     }
   }
-  function openTicket(index: number, numbers: number[]) {
-    setTicket({ index, numbers });
+  function markGameSelected(index: number) {
+    setSelectedGames((previous) => (previous.includes(index) ? previous : [...previous, index]));
+  }
+  function openTicket(index: number) {
+    if (!run || index < 0 || index >= run.games.length) return;
+    setTicketIndex(index);
+    markGameSelected(index);
   }
   async function interpret(e: FormEvent) {
     e.preventDefault();
@@ -877,7 +884,7 @@ export function Generation({ connection }: { connection: Connection }) {
                                 onClick={(event) => {
                                   event.preventDefault();
                                   event.stopPropagation();
-                                  openTicket(page * 30 + i + 1, g.numbers);
+                                  openTicket(page * 30 + i);
                                 }}
                               >
                                 {String(page * 30 + i + 1).padStart(2, '0')}.
@@ -1075,26 +1082,30 @@ export function Generation({ connection }: { connection: Connection }) {
         className="caixa-ticket-dialog"
         ref={ticketDialog}
         aria-labelledby="caixa-ticket-heading"
-        onClose={() => setTicket(null)}
+        onClose={() => setTicketIndex(null)}
       >
-        {ticket && (
+        {ticketIndex !== null && ticketGame && (
           <>
             <div className="caixa-ticket-dialog-heading">
               <div>
-                <h2 id="caixa-ticket-heading">Jogo {String(ticket.index).padStart(2, '0')}</h2>
+                <h2 id="caixa-ticket-heading">
+                  Jogo {String(ticketIndex + 1).padStart(2, '0')} de{' '}
+                  {String(totalGames).padStart(2, '0')}
+                </h2>
                 <p>Referência para marcar as dezenas no app da Caixa.</p>
               </div>
               <button
+                type="button"
                 className="button button-secondary button-compact"
                 onClick={() => ticketDialog.current?.close()}
               >
                 Fechar
               </button>
             </div>
-            <div className="caixa-ticket-slip" aria-label={`Volante do jogo ${ticket.index}`}>
+            <div className="caixa-ticket-slip" aria-label={`Volante do jogo ${ticketIndex + 1}`}>
               <div className="caixa-ticket-brand">
                 <strong>lotofácil</strong>
-                <span>Jogo {String(ticket.index).padStart(2, '0')}</span>
+                <span>Jogo {String(ticketIndex + 1).padStart(2, '0')}</span>
               </div>
               <div className="caixa-ticket-controls">
                 <strong>15 números</strong>
@@ -1106,7 +1117,7 @@ export function Generation({ connection }: { connection: Connection }) {
                   const number = index + 1;
                   return (
                     <span
-                      className={ticket.numbers.includes(number) ? 'is-picked' : ''}
+                      className={ticketGame.numbers.includes(number) ? 'is-picked' : ''}
                       key={number}
                     >
                       {String(number).padStart(2, '0')}
@@ -1114,6 +1125,41 @@ export function Generation({ connection }: { connection: Connection }) {
                   );
                 })}
               </div>
+            </div>
+            <div className="caixa-ticket-nav">
+              <button
+                type="button"
+                className="button button-secondary button-compact"
+                disabled={ticketIndex <= 0}
+                onClick={() => openTicket(ticketIndex - 1)}
+              >
+                Anterior
+              </button>
+              <label className="caixa-ticket-selected">
+                <input
+                  type="checkbox"
+                  checked={selectedGames.includes(ticketIndex)}
+                  onChange={(e) => {
+                    const idx = ticketIndex;
+                    setSelectedGames((previous) =>
+                      e.target.checked
+                        ? previous.includes(idx)
+                          ? previous
+                          : [...previous, idx]
+                        : previous.filter((n) => n !== idx)
+                    );
+                  }}
+                />
+                Marcado para salvar
+              </label>
+              <button
+                type="button"
+                className="button button-primary button-compact"
+                disabled={ticketIndex >= totalGames - 1}
+                onClick={() => openTicket(ticketIndex + 1)}
+              >
+                Próximo
+              </button>
             </div>
             <p className="caixa-ticket-note">
               As dezenas em magenta são as 15 deste jogo. Este volante é apenas uma referência e não

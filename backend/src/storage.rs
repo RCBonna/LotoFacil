@@ -53,12 +53,12 @@ impl Storage {
         let schema: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&pool)
             .await?;
-        if schema > 3 {
+        if schema > 5 {
             return Err(sqlx::Error::Protocol(
                 "Banco pertence a uma versão mais recente da aplicação.".into(),
             ));
         }
-        if (1..3).contains(&schema)
+        if (1..5).contains(&schema)
             && let Some(parent) = path.parent()
         {
             let backup_dir = parent.join("backups");
@@ -84,7 +84,29 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
-        sqlx::query("PRAGMA user_version=3")
+        if (1..5).contains(&schema) {
+            let has_price: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM pragma_table_info('bets') WHERE name='price_cents'",
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            if has_price == 0 {
+                sqlx::query("ALTER TABLE bets ADD COLUMN price_cents INTEGER")
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            let has_prize: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM pragma_table_info('bets') WHERE name='prize_cents'",
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            if has_prize == 0 {
+                sqlx::query("ALTER TABLE bets ADD COLUMN prize_cents INTEGER")
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+        sqlx::query("PRAGMA user_version=5")
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;

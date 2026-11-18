@@ -520,3 +520,56 @@
 - **Documentação e Testes:**
   - Atualizados `Docs/MANUAL-DO-USUARIO.md` e `tests/bets.spec.ts` (cobrindo estado desabilitado/habilitado, consulta do próximo concurso, confirmação e duplicação de 2 apostas selecionadas).
 - **Validação:** `npm run audit:deliver` aprovado e `npx playwright test tests/bets.spec.ts` aprovado (3/3 cenários em 390, 768 e 1440 px, com Axe WCAG 2.1 AA sem violações). Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.14 19:18**. Sem commit/push.
+
+### Criação Manual de Jogos com Volante Espelho em Minhas Apostas (16/11/2026 06:14)
+
+- **Inclusão Manual (`frontend/src/Bets.tsx`, `frontend/src/analytics.css`, `frontend/src/generation.css`):**
+  - Adicionado o botão **Criar Jogo** em `bet-section-actions` na tela **Minhas Apostas**, abrindo o painel inline `.bet-create-panel`.
+  - À esquerda, implementado o volante interativo no formato do aplicativo da Caixa (`.caixa-ticket-slip` em 6 colunas com botões circulares `01` a `25`, contador `N/15 números`, ações **Limpar** e **+ Adicionar Outro Jogo**).
+  - À direita, implementado o **Espelho do Volante · Conferência** usando `LotterySlip` e `.lottery-board` (grade 5 × 5 do volante físico) atualizado em tempo real conforme as dezenas marcadas.
+  - Reutilizado `RegisterBets` para consultar o próximo concurso oficial da Caixa (`GET /api/bets/next`), confirmar e gravar um ou mais jogos criados no SQLite (`POST /api/bets`).
+- **Documentação e Testes:**
+  - Atualizados `Docs/MANUAL-DO-USUARIO.md` e `tests/bets.spec.ts` (cobrindo abertura do painel, marcação de 15 dezenas no volante Caixa, sincronização em tempo real no volante espelho e registro no SQLite).
+- **Validação:** `npm run audit:deliver` aprovado e `npx playwright test tests/bets.spec.ts` aprovado (3/3 cenários em 390, 768 e 1440 px, com Axe WCAG 2.1 AA sem violações). Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.16 06:14**. Sem commit/push.
+
+### Valor Pago, Vigência de Preços e Apostas de 15 a 20 Dezenas (16/11/2026 10:48)
+
+- **Banco e Backend (`backend/src/schema.sql`, `backend/src/storage.rs`, `backend/src/bets.rs`):**
+  - Criada a tabela `bet_prices` com chave `(effective_from, numbers_count)` e semente inicial de **R$ 3,50** para 15 dezenas (e múltiplos combinatórios oficiais para 16 a 20 dezenas a partir de `2020-01-01`).
+  - Adicionada a coluna `price_cents` em `bets` (migração `user_version = 4` com backup automático pré-migração via `VACUUM INTO`).
+  - `POST /api/bets` agora aceita de **15 a 20 dezenas** únicas por aposta e grava `price_cents` conforme a vigência na **Data de Registro** (`America/Sao_Paulo`).
+  - `GET /api/bets` retorna `paid_cents` no `summary` (soma do filtro ativo com fallback pela vigência da data de registro) e `price_cents` por linha.
+  - Adicionados `GET /api/bets/prices` e `POST /api/bets/prices` para consultar e cadastrar novas vigências futuras sem alterar apostas já registradas.
+- **Interface (`frontend/src/Bets.tsx`, `frontend/src/analytics.css`):**
+  - Exibido **Valor pago** na faixa `bets-summary-strip` de **Minhas Apostas** e incluída a coluna `Valor Pago` no **Exportar CSV**.
+  - Liberada a marcação de **15 a 20 dezenas** no painel **Criar Jogo Manualmente** (com exibição do valor vigente em tempo real).
+  - Adicionado o botão **Tabela de Preços** abrindo o painel inline `BetPricesPanel` para visualizar os valores vigentes e cadastrar novas vigências por data (com cálculo automático de 16 a 20 dezenas a partir do valor de 15 dezenas).
+- **Documentação e Testes:**
+  - Atualizados `Docs/MANUAL-DO-USUARIO.md` e `tests/bets.spec.ts` (cobrindo jogo de 16 dezenas, exibição de `Valor pago` e cadastro de vigência futura em `Tabela de Preços`).
+- **Validação:** `npm run audit:deliver` aprovado e `npx playwright test tests/bets.spec.ts` aprovado (3/3 cenários em 390, 768 e 1440 px, com Axe WCAG 2.1 AA sem violações). Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.16 10:48**. Sem commit/push.
+
+### Navegação Anterior/Próximo no Volante Caixa e Rótulo Salvar Apostas (18/11/2026 20:06)
+
+- **Volante Caixa em Gerar Jogos (`frontend/src/Generation.tsx`, `frontend/src/generation.css`):**
+  - Substituído o estado isolado do diálogo por `ticketIndex` (índice na lista `run.games`), exibindo `Jogo XX de YY` no cabeçalho.
+  - Adicionada barra de navegação `.caixa-ticket-nav` com botões **Anterior** (desabilitado no primeiro jogo) e **Próximo** (desabilitado no último jogo), além da caixa **Marcado para salvar** sincronizada com `selectedGames`.
+  - Ao abrir o volante e ao avançar/voltar entre os jogos, o jogo exibido é marcado automaticamente para registro posterior.
+- **Rótulo de Ação (`frontend/src/Bets.tsx`):**
+  - Alterado o botão **Salvar Apostas no SQLite** para **Salvar Apostas**.
+- **Documentação e Testes:**
+  - Atualizados `Docs/MANUAL-DO-USUARIO.md`, `tests/generation.spec.ts` e `tests/bets.spec.ts`.
+- **Validação:** `npm run audit:deliver` aprovado e `npx playwright test tests/generation.spec.ts tests/bets.spec.ts` aprovado (6/6 cenários em 390, 768 e 1440 px, com Axe WCAG 2.1 AA sem violações). Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.18 20:06**. Sem commit/push.
+
+### Formatação pt-BR sem R$, Valor Ganho e Coluna Ganho em Minhas Apostas (18/11/2026 20:44)
+
+- **Banco e Backend (`backend/src/schema.sql`, `backend/src/storage.rs`, `backend/src/bets.rs`):**
+  - Adicionada a coluna `prize_cents INTEGER` em `bets` (migração `user_version = 5` com backup automático prévio via `VACUUM INTO`).
+  - Criado o endpoint `POST /api/bets/{id}/prize` para gravar/editar o valor de rateio oficial da Caixa em apostas de 14 ou 15 acertos.
+  - `GET /api/bets` agora calcula e retorna `gain_cents` no `summary` e por linha: automático para 11, 12 e 13 acertos (`2×`, `4×` e `10×` o valor vigente de 15 dezenas na data de registro, com desdobramento combinatório para 16 a 20 dezenas) e pelo `prize_cents` informado para 14 e 15 acertos.
+- **Interface (`frontend/src/Bets.tsx`, `frontend/src/analytics.css`):**
+  - Removido `R$` da exibição monetária em **Minhas Apostas**, mantendo formatação pt-BR com ponto de milhar e duas casas decimais (`2.856,00`, `54.264,00`), com inputs alinhados à direita na **Tabela de Preços**.
+  - Movido **Valor pago** para o final da faixa de resumo em vermelho (`.is-outflow`), seguido de **Valor ganho** em verde (`.is-inflow`).
+  - Adicionada a coluna **Ganho** na tabela de apostas (exibindo em verde os ganhos fixos de 11 a 13 acertos e botão inline **Informar** / **Editar** para 14 e 15 acertos), além da coluna `Valor Ganho` no CSV.
+- **Testes e Documentação:**
+  - Adicionado mock de `/api/bets/prices` em `tests/bets.spec.ts` (evitando gravação no banco local durante testes E2E) e atualizados `tests/bets.spec.ts` e `Docs/MANUAL-DO-USUARIO.md`.
+- **Validação:** `npm run audit:deliver` aprovado e `npx playwright test tests/bets.spec.ts` aprovado (3/3 cenários em 390, 768 e 1440 px, com Axe WCAG 2.1 AA sem violações). Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.18 20:44**. Sem commit/push.

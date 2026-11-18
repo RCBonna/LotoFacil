@@ -518,6 +518,41 @@
   font-variant-numeric: tabular-nums;
   color: var(--color-text);
 }
+.bets-summary-strip > div.is-outflow dt,
+.bets-summary-strip > div.is-outflow dd {
+  color: oklch(0.72 0.16 25);
+}
+.bets-summary-strip > div.is-inflow dt,
+.bets-summary-strip > div.is-inflow dd,
+.bet-gain-value {
+  color: oklch(0.76 0.15 150);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.bet-price-input {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.bet-gain-cell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.bet-prize-display,
+.bet-prize-editor {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.bet-prize-inline-input {
+  width: 92px;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-size: 0.75rem;
+}
 .button-danger-outline {
   color: var(--color-error);
   background: transparent;
@@ -550,20 +585,25 @@
   table-layout: fixed;
 }
 .bets-column-select {
-  width: 6%;
+  width: 5%;
 }
 .bets-column-numbers {
-  width: 32%;
+  width: 31%;
 }
-.bets-column-contest,
+.bets-column-contest {
+  width: 8%;
+}
 .bets-column-hits {
+  width: 9%;
+}
+.bets-column-gain {
   width: 10%;
 }
 .bets-column-date {
-  width: 12%;
+  width: 11%;
 }
 .bets-column-registered {
-  width: 18%;
+  width: 15%;
 }
 .bets-table th:nth-child(2),
 .bets-table td:nth-child(2) {
@@ -652,6 +692,104 @@
 .bet-duplicate-panel {
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
+}
+.bet-create-panel {
+  padding: 20px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+.bet-create-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+.bet-create-heading h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+.bet-create-heading p {
+  margin-top: 4px;
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+}
+.bet-create-boards {
+  display: grid;
+  grid-template-columns: minmax(0, 340px) minmax(0, 264px);
+  align-items: start;
+  gap: 24px;
+  margin-top: 16px;
+}
+.bet-create-interactive {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.bet-create-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bet-create-queue {
+  margin-top: 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg);
+}
+.bet-create-queue strong {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 0.8125rem;
+}
+.bet-create-queue ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bet-create-queue li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.bet-create-hint {
+  margin-top: 16px;
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+}
+.bet-create-panel .bet-registration {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg);
+}
+.bet-prices-current {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg);
+}
+.bet-prices-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+.bet-prices-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
 }
 .bet-duplicate-notice {
   padding: 12px 20px;
@@ -784,13 +922,15 @@
 }
 @media (max-width: 640px) {
   .bets-table {
-    min-width: 920px;
+    min-width: 980px;
   }
   .bet-comparison-controls,
-  .bet-comparison-body {
+  .bet-comparison-body,
+  .bet-create-panel {
     padding-right: 16px;
     padding-left: 16px;
   }
+  .bet-create-boards,
   .bet-comparison-boards,
   .comparison-number-groups {
     grid-template-columns: minmax(0, 1fr);
