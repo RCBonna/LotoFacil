@@ -573,3 +573,31 @@
 - **Testes e Documentação:**
   - Adicionado mock de `/api/bets/prices` em `tests/bets.spec.ts` (evitando gravação no banco local durante testes E2E) e atualizados `tests/bets.spec.ts` e `Docs/MANUAL-DO-USUARIO.md`.
 - **Validação:** `npm run audit:deliver` aprovado e `npx playwright test tests/bets.spec.ts` aprovado (3/3 cenários em 390, 768 e 1440 px, com Axe WCAG 2.1 AA sem violações). Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.18 20:44**. Sem commit/push.
+
+### Registro Retroativo de Concurso Anterior em Minhas Apostas (20/11/2026 15:57)
+
+- **Backend (`backend/src/bets.rs`):**
+  - Criado o endpoint `GET /api/bets/contest/{contest}` para verificar se um concurso anterior já existe na base local (`results`) e devolver sua data oficial do sorteio (`draw_date`).
+  - Estendido `POST /api/bets` com a flag opcional `historical` (padrão `false`, preservando integralmente as travas de `STALE_TARGET` e `DRAW_ALREADY_KNOWN` no modo *Próximo concurso*).
+  - No modo `historical: true`, utiliza automaticamente a data oficial do sorteio da Caixa (`results.draw_date`) quando o concurso já está importado (tanto para `draw_date` quanto para a vigência de preço em `bet_prices`), grava sem duplicatas (`UNIQUE(contest, mask)`) e executa `settle()` na mesma transação para conferir acertos e ganhos imediatamente.
+- **Interface (`frontend/src/Bets.tsx`, `frontend/src/analytics.css`):**
+  - Estendido `RegisterBets` com `allowHistorical` (ativado em **Duplicar** e **Criar Jogo Manualmente** na tela **Minhas Apostas**, mantendo **Gerar Jogos** exclusivo para *Próximo concurso*).
+  - Adicionado o seletor segmentado `.bet-mode-switch` (**Próximo concurso** | **Concurso anterior**), busca de concurso anterior, preenchimento automático da data oficial do sorteio (ou campo manual caso ainda não importado) e confirmação explícita de registro retroativo.
+- **Testes e Documentação:**
+  - Atualizados `tests/bets.spec.ts` (cobrindo duplicação para o concurso anterior `3834` com data oficial `19/11/2026` e `historical: true`) e `Docs/MANUAL-DO-USUARIO.md`.
+- **Validação:** `npm run audit:deliver` aprovado e `npx playwright test tests/bets.spec.ts` aprovado (3/3 cenários em 390, 768 e 1440 px, com Axe WCAG 2.1 AA sem violações). Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.20 15:57**. Sem commit/push.
+
+### Agrupamento Visual por Concurso e Destaque Levemente Vermelho nas Dezenas Ausentes (20/11/2026 18:37)
+
+- **Interface (`frontend/src/Bets.tsx`, `frontend/src/analytics.css`):**
+  - Agrupamento visual por concurso na tabela de **Minhas Apostas** (`is-contest-even` na superfície base e `is-contest-odd` com elevação sutil `oklch(0.215 0.009 255)`, além de separador discreto `is-contest-boundary` na transição entre concursos).
+  - Aplicado fundo levemente vermelho (`oklch(0.27 0.075 26)`), borda correspondente (`oklch(0.41 0.105 26)`) e texto de alto contraste (`oklch(0.93 0.025 26)`) em cada caixinha de **Sorteadas que faltaram**.
+- **Validação:** `npm run audit:deliver` aprovado e `npx playwright test tests/bets.spec.ts` aprovado (3/3 cenários em 390, 768 e 1440 px, com Axe WCAG 2.1 AA sem violações). Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.20 18:37**. Sem commit/push.
+
+### Ocultação de Revisar Importação sem Itens Pendentes (20/11/2026 18:56)
+
+- **Resultados (`frontend/src/Results.tsx`):**
+  - O quadro **Revisar Importação** agora só é exibido quando há resultados ou ocorrências reais para revisar (`new > 0`, `dates_completed > 0`, `rejected > 0`, `conflicts > 0` ou `issues.length > 0`).
+  - Quando uma atualização/leitura retorna em `review` sem nada para gravar (todos zerados), o painel permanece oculto, a tarefa vazia é encerrada automaticamente no serviço (liberando os botões) e é exibida uma mensagem discreta de status (`Base já atualizada — nenhum resultado novo para revisar.`).
+- **Testes:** Adicionado cenário em `tests/results-dates.spec.ts` validando a ocultação do painel e a liberação do botão **Atualizar Resultados**.
+- **Validação:** `npm run audit:deliver` aprovado; `tests/foundation.spec.ts` (13/13) e `tests/results-dates.spec.ts` (3/3) aprovados. Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.20 18:56**. Sem commit/push.

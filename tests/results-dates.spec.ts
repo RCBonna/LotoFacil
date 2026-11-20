@@ -82,3 +82,78 @@ for (const n of [10, 11])
     await page.getByRole('button', { name: 'Confirmar Importação', exact: true }).click();
     expect(saved).toBe(true);
   });
+
+test('oculta Revisar Importação quando não há novos resultados para revisar', async ({ page }) => {
+  const emptyJob = {
+    id: 'empty-review',
+    kind: 'update',
+    state: 'review',
+    source: 'Atualização Caixa',
+    done: 0,
+    total: 0,
+    message: 'Leitura concluída.',
+    report: {
+      total_read: 0,
+      new: 0,
+      added: 0,
+      dates_completed: 0,
+      unchanged: 0,
+      rejected: 0,
+      conflicts: 0,
+      issues: [],
+      issues_truncated: false,
+      preview_draws: [],
+    },
+  };
+  let cancelled = false;
+  await page.route('**/api/**', (route) => {
+    const p = new URL(route.request().url()).pathname;
+    const body =
+      p === '/api/health'
+        ? { status: 'ok', version: '0.1.0', review_version: version }
+        : p === '/api/status'
+          ? {
+              phase: 'data',
+              storage_ready: true,
+              import_available: true,
+              summary: {
+                total: 1,
+                first_contest: 1,
+                last_contest: 1,
+                missing: 0,
+                revision: 1,
+                last_import_at: '2026-11-19T10:20:30Z',
+                dates_missing: 0,
+              },
+            }
+          : p === '/api/results'
+            ? {
+                rows: [
+                  {
+                    contest: 1,
+                    draw_date: '2026-11-19',
+                    numbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+                  },
+                ],
+                next_before: null,
+              }
+            : p === '/api/tasks/current'
+              ? null
+              : p === '/api/imports/update'
+                ? emptyJob
+                : p.endsWith('/cancel')
+                  ? ((cancelled = true), { ...emptyJob, state: 'cancelled' })
+                  : emptyJob;
+    return route.fulfill({ json: body });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Atualizar Resultados', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Revisar Importação' })).toHaveCount(0);
+  await expect(
+    page.getByRole('status').filter({ hasText: 'nenhum resultado novo para revisar' })
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Atualizar Resultados', exact: true })
+  ).toBeEnabled();
+  expect(cancelled).toBe(true);
+});

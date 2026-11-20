@@ -14,8 +14,15 @@ for (const width of [390, 768, 1440]) {
       confirmed: boolean;
       contest: number;
       draw_date: string;
+      historical?: boolean;
     } | null = null;
     await page.route('**/api/bets/next', (route) => route.fulfill({ json: target }));
+    await page.route('**/api/bets/contest/*', (route) => {
+      const contest = Number(route.request().url().split('/').pop());
+      return route.fulfill({
+        json: { contest, known: true, draw_date: '2026-11-19' },
+      });
+    });
     const priceSchedules: Array<{
       effective_from: string;
       prices: Array<{ numbers_count: number; price_cents: number }>;
@@ -193,7 +200,7 @@ for (const width of [390, 768, 1440]) {
     await expect(page.getByRole('button', { name: 'Excluir (2)', exact: true })).toBeEnabled();
     await page.getByRole('button', { name: 'Duplicar (2)', exact: true }).click();
     await expect(
-      page.getByRole('heading', { name: 'Duplicar Apostas para Novo Concurso' })
+      page.getByRole('heading', { name: 'Duplicar Apostas para Concurso' })
     ).toBeVisible();
     await page.getByRole('button', { name: 'Consultar Próximo Concurso na Caixa' }).click();
     await page.getByLabel(/Confirmo que já apostei os jogos selecionados/).check();
@@ -201,6 +208,21 @@ for (const width of [390, 768, 1440]) {
     await expect(
       page.getByRole('status').filter({ hasText: 'apostas duplicadas para o concurso 9999' })
     ).toBeVisible();
+    await comparable.nth(0).check();
+    await page.getByRole('button', { name: 'Duplicar (1)', exact: true }).click();
+    await page.getByRole('button', { name: 'Concurso anterior', exact: true }).click();
+    await page.getByLabel('Número do Concurso').fill('3834');
+    await page.getByRole('button', { name: 'Buscar Concurso', exact: true }).click();
+    await expect(page.locator('.bet-target')).toContainText('19/11/2026');
+    await page
+      .getByLabel(/Confirmo que apostei os jogos selecionados no concurso anterior 3834/)
+      .check();
+    await page.getByRole('button', { name: 'Salvar Apostas' }).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'apostas duplicadas para o concurso 3834' })
+    ).toBeVisible();
+    expect(saved?.historical).toBe(true);
+    expect(saved?.draw_date).toBe('2026-11-19');
     await page.getByRole('button', { name: 'Criar Jogo', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Criar Jogo Manualmente' })).toBeVisible();
     for (const num of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 24, 25]) {

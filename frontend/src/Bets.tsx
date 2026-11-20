@@ -351,6 +351,7 @@ export function RegisterBets({
   online,
   title = 'Registrar Apostas Realizadas',
   description,
+  allowHistorical = false,
   onSaved,
   onCancel,
 }: {
@@ -358,10 +359,24 @@ export function RegisterBets({
   online: boolean;
   title?: string;
   description?: string;
-  onSaved?: (result: { added: number; duplicates: number; contest: number }) => void;
+  allowHistorical?: boolean;
+  onSaved?: (result: {
+    added: number;
+    duplicates: number;
+    contest: number;
+    settled?: number;
+  }) => void;
   onCancel?: () => void;
 }) {
+  const [mode, setMode] = useState<'next' | 'historical'>('next');
   const [target, setTarget] = useState<NextContest | null>(null);
+  const [historicalContestInput, setHistoricalContestInput] = useState('');
+  const [historicalTarget, setHistoricalTarget] = useState<{
+    contest: number;
+    known: boolean;
+    draw_date: string | null;
+  } | null>(null);
+  const [manualDate, setManualDate] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -371,6 +386,7 @@ export function RegisterBets({
     setConfirmed(false);
     setMessage('');
   }, [selection]);
+  const effectiveHistoricalDate = historicalTarget?.draw_date ?? manualDate;
   async function consult() {
     setBusy(true);
     setError('');
@@ -385,30 +401,65 @@ export function RegisterBets({
       setBusy(false);
     }
   }
+  async function lookupHistorical(event: React.FormEvent) {
+    event.preventDefault();
+    const contestNumber = Number.parseInt(historicalContestInput.trim(), 10);
+    if (!Number.isInteger(contestNumber) || contestNumber < 1 || contestNumber > 1_000_000) {
+      setError('Informe um número de concurso válido (ex.: 3834).');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setHistoricalTarget(null);
+    setManualDate('');
+    setConfirmed(false);
+    setMessage('');
+    try {
+      const info = await request<{
+        contest: number;
+        known: boolean;
+        draw_date: string | null;
+      }>(`/bets/contest/${contestNumber}`);
+      setHistoricalTarget(info);
+      setManualDate(info.draw_date ?? '');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao consultar o concurso na base local.');
+    } finally {
+      setBusy(false);
+    }
+  }
   async function save() {
-    if (!target || !confirmed || !games.length) return;
+    if (!confirmed || !games.length) return;
+    if (mode === 'next' && !target) return;
+    if (mode === 'historical' && (!historicalTarget || !effectiveHistoricalDate)) return;
     setBusy(true);
     setError('');
     setMessage('');
     try {
-      const result = await request<{ added: number; duplicates: number }>('/bets', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contest: target.contest,
-          draw_date: target.draw_date,
-          games,
-          confirmed,
-        }),
-      });
+      const contest = mode === 'historical' ? historicalTarget!.contest : target!.contest;
+      const draw_date = mode === 'historical' ? effectiveHistoricalDate : target!.draw_date;
+      const result = await request<{ added: number; duplicates: number; settled?: number }>(
+        '/bets',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contest,
+            draw_date,
+            games,
+            confirmed,
+            ...(mode === 'historical' ? { historical: true } : {}),
+          }),
+        }
+      );
       setMessage(
         `${result.added} apostas registradas; ${result.duplicates} já estavam salvas. Consulte Minhas Apostas.`
       );
       setConfirmed(false);
-      onSaved?.({ ...result, contest: target.contest });
+      onSaved?.({ ...result, contest });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao registrar apostas.');
-      setTarget(null);
+      if (mode === 'next') setTarget(null);
       setConfirmed(false);
     } finally {
       setBusy(false);
@@ -433,42 +484,165 @@ export function RegisterBets({
         {description ??
           `Selecione na tabela somente os jogos que você apostou. ${games.length.toLocaleString('pt-BR')} selecionados.`}
       </p>
-      <button
-        className="button button-secondary"
-        disabled={!online || busy}
-        onClick={() => void consult()}
-      >
-        {busy ? 'Processando…' : 'Consultar Próximo Concurso na Caixa'}
-      </button>
-      {target && (
-        <>
-          <p className="bet-target">
-            Próximo concurso: <strong>{target.contest}</strong> · Data prevista do sorteio:{' '}
-            <strong>{date(target.draw_date)}</strong>.
-          </p>
-          <p>
-            Informado pela{' '}
-            <a href={target.source} target="_blank" rel="noreferrer">
-              Caixa
-            </a>
-            , após o concurso {target.latest_contest}. A data será conferida novamente ao salvar.
-          </p>
-          <label className="bet-confirmation">
-            <input
-              type="checkbox"
-              checked={confirmed}
-              disabled={busy || !games.length}
-              onChange={(e) => setConfirmed(e.target.checked)}
-            />
-            Confirmo que já apostei os jogos selecionados para o concurso {target.contest}.
-          </label>
+      {allowHistorical && (
+        <div className="bet-mode-switch" role="group" aria-label="Destino do registro">
           <button
-            className="button button-primary"
-            disabled={!online || busy || !confirmed || !games.length}
-            onClick={() => void save()}
+            type="button"
+            className={`bet-mode-button${mode === 'next' ? ' is-active' : ''}`}
+            aria-pressed={mode === 'next'}
+            disabled={busy}
+            onClick={() => {
+              setMode('next');
+              setConfirmed(false);
+              setError('');
+              setMessage('');
+            }}
           >
-            Salvar Apostas
+            Próximo concurso
           </button>
+          <button
+            type="button"
+            className={`bet-mode-button${mode === 'historical' ? ' is-active' : ''}`}
+            aria-pressed={mode === 'historical'}
+            disabled={busy}
+            onClick={() => {
+              setMode('historical');
+              setConfirmed(false);
+              setError('');
+              setMessage('');
+            }}
+          >
+            Concurso anterior
+          </button>
+        </div>
+      )}
+      {mode === 'next' ? (
+        <>
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={!online || busy}
+            onClick={() => void consult()}
+          >
+            {busy ? 'Processando…' : 'Consultar Próximo Concurso na Caixa'}
+          </button>
+          {target && (
+            <>
+              <p className="bet-target">
+                Próximo concurso: <strong>{target.contest}</strong> · Data prevista do sorteio:{' '}
+                <strong>{date(target.draw_date)}</strong>.
+              </p>
+              <p>
+                Informado pela{' '}
+                <a href={target.source} target="_blank" rel="noreferrer">
+                  Caixa
+                </a>
+                , após o concurso {target.latest_contest}. A data será conferida novamente ao
+                salvar.
+              </p>
+              <label className="bet-confirmation">
+                <input
+                  type="checkbox"
+                  checked={confirmed}
+                  disabled={busy || !games.length}
+                  onChange={(e) => setConfirmed(e.target.checked)}
+                />
+                Confirmo que já apostei os jogos selecionados para o concurso {target.contest}.
+              </label>
+              <button
+                type="button"
+                className="button button-primary"
+                disabled={!online || busy || !confirmed || !games.length}
+                onClick={() => void save()}
+              >
+                Salvar Apostas
+              </button>
+            </>
+          )}
+        </>
+      ) : (
+        <>
+          <form className="bet-historical-form" onSubmit={(e) => void lookupHistorical(e)}>
+            <label className="filter-field">
+              Número do Concurso
+              <input
+                type="number"
+                min="1"
+                max="1000000"
+                value={historicalContestInput}
+                disabled={!online || busy}
+                onChange={(e) => {
+                  setHistoricalContestInput(e.target.value);
+                  setHistoricalTarget(null);
+                  setConfirmed(false);
+                }}
+                placeholder="Ex.: 3834"
+              />
+            </label>
+            <button
+              type="submit"
+              className="button button-secondary"
+              disabled={!online || busy || !historicalContestInput.trim()}
+            >
+              {busy ? 'Buscando…' : 'Buscar Concurso'}
+            </button>
+          </form>
+          {historicalTarget && (
+            <>
+              {historicalTarget.known && historicalTarget.draw_date ? (
+                <>
+                  <p className="bet-target">
+                    Concurso anterior: <strong>{historicalTarget.contest}</strong> · Data oficial do
+                    sorteio: <strong>{date(historicalTarget.draw_date)}</strong>.
+                  </p>
+                  <p>
+                    Concurso encontrado na base local. Ao salvar, as apostas serão conferidas
+                    automaticamente com o resultado oficial.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="bet-target">
+                    Concurso anterior: <strong>{historicalTarget.contest}</strong> ainda não consta
+                    nos resultados importados.
+                  </p>
+                  <label className="filter-field bet-historical-date">
+                    Data do sorteio
+                    <input
+                      type="date"
+                      value={manualDate}
+                      disabled={busy}
+                      onChange={(e) => setManualDate(e.target.value)}
+                    />
+                  </label>
+                  <p>
+                    As apostas ficarão aguardando resultado e serão conferidas automaticamente assim
+                    que o concurso for importado.
+                  </p>
+                </>
+              )}
+              <label className="bet-confirmation">
+                <input
+                  type="checkbox"
+                  checked={confirmed}
+                  disabled={busy || !games.length || !effectiveHistoricalDate}
+                  onChange={(e) => setConfirmed(e.target.checked)}
+                />
+                Confirmo que apostei os jogos selecionados no concurso anterior{' '}
+                {historicalTarget.contest} (registro retroativo).
+              </label>
+              <button
+                type="button"
+                className="button button-primary"
+                disabled={
+                  !online || busy || !confirmed || !games.length || !effectiveHistoricalDate
+                }
+                onClick={() => void save()}
+              >
+                Salvar Apostas
+              </button>
+            </>
+          )}
         </>
       )}
       {message && <p role="status">{message}</p>}
@@ -1228,6 +1402,7 @@ export function Bets({ connection }: { connection: Connection }) {
                   key={`create-${gamesToCreate.map((g) => g.join('-')).join('|')}`}
                   games={gamesToCreate}
                   online={online}
+                  allowHistorical
                   title="Registrar Jogo Criado"
                   description={`${gamesToCreate.length} ${gamesToCreate.length === 1 ? 'jogo pronto' : 'jogos prontos'} para registrar (${formatBrl(gamesToCreate.reduce((sum, g) => sum + priceForCount(g.length), 0))}).`}
                   onCancel={() => setCreating(false)}
@@ -1271,7 +1446,8 @@ export function Bets({ connection }: { connection: Connection }) {
                 key={uniqueSelectedGames.map((g) => g.join('-')).join('|')}
                 games={uniqueSelectedGames}
                 online={online}
-                title="Duplicar Apostas para Novo Concurso"
+                allowHistorical
+                title="Duplicar Apostas para Concurso"
                 description={`${uniqueSelectedGames.length} ${uniqueSelectedGames.length === 1 ? 'jogo selecionado' : 'jogos selecionados'} para registrar novamente.`}
                 onCancel={() => setDuplicating(false)}
                 onSaved={(result) => {
@@ -1382,122 +1558,140 @@ export function Bets({ connection }: { connection: Connection }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {data.rows.map((b) => (
-                      <tr key={b.id}>
-                        <td className="bet-select-cell">
-                          <input
-                            type="checkbox"
-                            aria-label={`Selecionar aposta do concurso ${b.contest}`}
-                            checked={selected.includes(b.id)}
-                            disabled={deleting}
-                            onChange={(event) => toggleBet(b, event.target.checked)}
-                          />
-                        </td>
-                        <td>
-                          <div className="bet-numbers-cell">
-                            <div className="bet-numbers-stack">
-                              <div className="bet-numbers">
-                                {b.numbers.map((n) => (
-                                  <span
-                                    key={n}
-                                    className={b.matched.includes(n) ? 'is-hit' : ''}
-                                    aria-label={
-                                      b.hits === null
-                                        ? undefined
-                                        : `${String(n).padStart(2, '0')}: ${b.matched.includes(n) ? 'acertada' : 'não sorteada'}`
-                                    }
-                                  >
-                                    {String(n).padStart(2, '0')}
-                                  </span>
-                                ))}
-                              </div>
-                              {b.hits !== null && (
-                                <div className="bet-missed">
-                                  <small>Sorteadas que faltaram:</small>
-                                  {b.missed.length ? (
-                                    <div
-                                      className="bet-numbers"
-                                      aria-label="Dezenas sorteadas que não foram apostadas"
-                                    >
-                                      {b.missed.map((n) => (
-                                        <span key={n}>{String(n).padStart(2, '0')}</span>
-                                      ))}
+                    {(() => {
+                      let contestGroup = -1;
+                      let lastContest: number | null = null;
+                      return data.rows.map((b) => {
+                        const isBoundary = lastContest !== null && b.contest !== lastContest;
+                        if (b.contest !== lastContest) {
+                          contestGroup += 1;
+                          lastContest = b.contest;
+                        }
+                        const rowClass = `${contestGroup % 2 === 1 ? 'is-contest-odd' : 'is-contest-even'}${isBoundary ? ' is-contest-boundary' : ''}`;
+                        return (
+                          <tr key={b.id} className={rowClass}>
+                            <td className="bet-select-cell">
+                              <input
+                                type="checkbox"
+                                aria-label={`Selecionar aposta do concurso ${b.contest}`}
+                                checked={selected.includes(b.id)}
+                                disabled={deleting}
+                                onChange={(event) => toggleBet(b, event.target.checked)}
+                              />
+                            </td>
+                            <td>
+                              <div className="bet-numbers-cell">
+                                <div className="bet-numbers-stack">
+                                  <div className="bet-numbers">
+                                    {b.numbers.map((n) => (
+                                      <span
+                                        key={n}
+                                        className={b.matched.includes(n) ? 'is-hit' : ''}
+                                        aria-label={
+                                          b.hits === null
+                                            ? undefined
+                                            : `${String(n).padStart(2, '0')}: ${b.matched.includes(n) ? 'acertada' : 'não sorteada'}`
+                                        }
+                                      >
+                                        {String(n).padStart(2, '0')}
+                                      </span>
+                                    ))}
+                                  </div>
+                                  {b.hits !== null && (
+                                    <div className="bet-missed">
+                                      <small>Sorteadas que faltaram:</small>
+                                      {b.missed.length ? (
+                                        <div
+                                          className="bet-numbers"
+                                          aria-label="Dezenas sorteadas que não foram apostadas"
+                                        >
+                                          {b.missed.map((n) => (
+                                            <span key={n}>{String(n).padStart(2, '0')}</span>
+                                          ))}
+                                        </div>
+                                      ) : (
+                                        <small>Nenhuma — todas as 15 foram acertadas.</small>
+                                      )}
                                     </div>
-                                  ) : (
-                                    <small>Nenhuma — todas as 15 foram acertadas.</small>
                                   )}
                                 </div>
+                                <HitThermalSignal hits={b.hits} />
+                              </div>
+                            </td>
+                            <td>{b.contest}</td>
+                            <td>{date(b.draw_date)}</td>
+                            <td>{b.actual_date ? date(b.actual_date) : '—'}</td>
+                            <td>
+                              {b.hits === null ? 'Aguardando Resultado' : `${b.hits} acertos`}
+                            </td>
+                            <td className="bet-gain-cell">
+                              {b.hits === 14 || b.hits === 15 ? (
+                                editingPrizeId === b.id ? (
+                                  <div className="bet-prize-editor">
+                                    <input
+                                      type="text"
+                                      inputMode="decimal"
+                                      className="bet-price-input bet-prize-inline-input"
+                                      value={prizeInput}
+                                      disabled={savingPrize}
+                                      onChange={(e) => setPrizeInput(e.target.value)}
+                                      aria-label={`Valor do ganho para aposta do concurso ${b.contest}`}
+                                      placeholder="0,00"
+                                    />
+                                    <button
+                                      type="button"
+                                      className="button button-primary button-compact"
+                                      disabled={savingPrize}
+                                      onClick={() => void saveBetPrize(b.id)}
+                                    >
+                                      OK
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="button button-secondary button-compact"
+                                      disabled={savingPrize}
+                                      onClick={() => {
+                                        setEditingPrizeId(null);
+                                        setPrizeInput('');
+                                      }}
+                                    >
+                                      ×
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <div className="bet-prize-display">
+                                    {(b.gain_cents ?? 0) > 0 && (
+                                      <span className="bet-gain-value">
+                                        {formatBrl(b.gain_cents ?? 0)}
+                                      </span>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className="button button-secondary button-compact"
+                                      onClick={() => {
+                                        setEditingPrizeId(b.id);
+                                        setPrizeInput(
+                                          b.prize_cents ? centsToInput(b.prize_cents) : ''
+                                        );
+                                      }}
+                                    >
+                                      {(b.gain_cents ?? 0) > 0 ? 'Editar' : 'Informar'}
+                                    </button>
+                                  </div>
+                                )
+                              ) : (b.gain_cents ?? 0) > 0 ? (
+                                <span className="bet-gain-value">
+                                  {formatBrl(b.gain_cents ?? 0)}
+                                </span>
+                              ) : (
+                                '—'
                               )}
-                            </div>
-                            <HitThermalSignal hits={b.hits} />
-                          </div>
-                        </td>
-                        <td>{b.contest}</td>
-                        <td>{date(b.draw_date)}</td>
-                        <td>{b.actual_date ? date(b.actual_date) : '—'}</td>
-                        <td>{b.hits === null ? 'Aguardando Resultado' : `${b.hits} acertos`}</td>
-                        <td className="bet-gain-cell">
-                          {b.hits === 14 || b.hits === 15 ? (
-                            editingPrizeId === b.id ? (
-                              <div className="bet-prize-editor">
-                                <input
-                                  type="text"
-                                  inputMode="decimal"
-                                  className="bet-price-input bet-prize-inline-input"
-                                  value={prizeInput}
-                                  disabled={savingPrize}
-                                  onChange={(e) => setPrizeInput(e.target.value)}
-                                  aria-label={`Valor do ganho para aposta do concurso ${b.contest}`}
-                                  placeholder="0,00"
-                                />
-                                <button
-                                  type="button"
-                                  className="button button-primary button-compact"
-                                  disabled={savingPrize}
-                                  onClick={() => void saveBetPrize(b.id)}
-                                >
-                                  OK
-                                </button>
-                                <button
-                                  type="button"
-                                  className="button button-secondary button-compact"
-                                  disabled={savingPrize}
-                                  onClick={() => {
-                                    setEditingPrizeId(null);
-                                    setPrizeInput('');
-                                  }}
-                                >
-                                  ×
-                                </button>
-                              </div>
-                            ) : (
-                              <div className="bet-prize-display">
-                                {(b.gain_cents ?? 0) > 0 && (
-                                  <span className="bet-gain-value">
-                                    {formatBrl(b.gain_cents ?? 0)}
-                                  </span>
-                                )}
-                                <button
-                                  type="button"
-                                  className="button button-secondary button-compact"
-                                  onClick={() => {
-                                    setEditingPrizeId(b.id);
-                                    setPrizeInput(b.prize_cents ? centsToInput(b.prize_cents) : '');
-                                  }}
-                                >
-                                  {(b.gain_cents ?? 0) > 0 ? 'Editar' : 'Informar'}
-                                </button>
-                              </div>
-                            )
-                          ) : (b.gain_cents ?? 0) > 0 ? (
-                            <span className="bet-gain-value">{formatBrl(b.gain_cents ?? 0)}</span>
-                          ) : (
-                            '—'
-                          )}
-                        </td>
-                        <td>{timestamp(b.created_at)}</td>
-                      </tr>
-                    ))}
+                            </td>
+                            <td>{timestamp(b.created_at)}</td>
+                          </tr>
+                        );
+                      });
+                    })()}
                   </tbody>
                 </table>
               </div>

@@ -38,6 +38,7 @@ pub fn router() -> Router<Jobs> {
     Router::new()
         .route("/bets", get(list).post(save))
         .route("/bets/next", get(next))
+        .route("/bets/contest/{contest}", get(contest_info))
         .route("/bets/prices", get(list_prices).post(save_prices))
         .route("/bets/delete", post(delete_bets))
         .route("/bets/{id}/delete", post(delete_bet))
@@ -195,6 +196,36 @@ async fn official_next() -> Result<NextContest, (StatusCode, Json<crate::ApiErro
 async fn next() -> ApiResult<NextContest> {
     official_next().await.map(Json)
 }
+
+async fn contest_info(State(jobs): State<Jobs>, Path(contest): Path<i64>) -> ApiResult<Value> {
+    if !(1..=1_000_000).contains(&contest) {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_CONTEST",
+            "Informe um número de concurso válido.",
+        ));
+    }
+    let row = sqlx::query("SELECT draw_date FROM results WHERE contest=?")
+        .bind(contest)
+        .fetch_optional(&jobs.storage.pool)
+        .await
+        .map_err(db_error)?;
+    match row {
+        Some(record) => {
+            let draw_date: Option<String> = record.try_get("draw_date").map_err(db_error)?;
+            Ok(Json(json!({
+                "contest": contest,
+                "known": true,
+                "draw_date": draw_date,
+            })))
+        }
+        None => Ok(Json(json!({
+            "contest": contest,
+            "known": false,
+            "draw_date": null,
+        }))),
+    }
+}
 fn validate_bet_numbers(numbers: Vec<i64>) -> Result<Vec<u8>, String> {
     if !(15..=20).contains(&numbers.len()) {
         return Err("Cada aposta deve ter entre 15 e 20 dezenas.".into());
@@ -257,6 +288,8 @@ struct Save {
     draw_date: String,
     games: Vec<Vec<i64>>,
     confirmed: bool,
+    #[serde(default)]
+    historical: bool,
 }
 async fn save(State(jobs): State<Jobs>, Json(input): Json<Save>) -> ApiResult<Value> {
     if !(1..=1_000_000).contains(&input.contest) {
@@ -279,38 +312,70 @@ async fn save(State(jobs): State<Jobs>, Json(input): Json<Save>) -> ApiResult<Va
             .map_err(|m| error(StatusCode::BAD_REQUEST, "INVALID_BETS", m))?;
         games.insert(valid);
     }
-    let target = official_next().await?;
-    if input.contest != target.contest || input.draw_date != target.draw_date {
-        return Err(error(
-            StatusCode::CONFLICT,
-            "STALE_TARGET",
-            "O próximo concurso ou sua data mudou. Consulte a Caixa novamente antes de salvar.",
-        ));
-    }
+    let (draw_date, source, price_ref_date) = if input.historical {
+        let existing_date: Option<Option<String>> =
+            sqlx::query_scalar("SELECT draw_date FROM results WHERE contest=?")
+                .bind(input.contest)
+                .fetch_optional(&jobs.storage.pool)
+                .await
+                .map_err(db_error)?;
+        if let Some(Some(official_date)) = existing_date {
+            (
+                official_date.clone(),
+                "registro-historico-local".to_string(),
+                official_date,
+            )
+        } else {
+            let parsed = crate::domain::parse_date(&input.draw_date).map_err(|_| {
+                error(
+                    StatusCode::BAD_REQUEST,
+                    "INVALID_DATE",
+                    "Informe uma data válida para o concurso anterior.",
+                )
+            })?;
+            (parsed.clone(), "registro-historico-manual".to_string(), parsed)
+        }
+    } else {
+        let target = official_next().await?;
+        if input.contest != target.contest || input.draw_date != target.draw_date {
+            return Err(error(
+                StatusCode::CONFLICT,
+                "STALE_TARGET",
+                "O próximo concurso ou sua data mudou. Consulte a Caixa novamente antes de salvar.",
+            ));
+        }
+        (input.draw_date.clone(), target.source, String::new())
+    };
     let mut tx = jobs.storage.pool.begin().await.map_err(db_error)?;
-    let known: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM results WHERE contest>=?")
-        .bind(input.contest)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db_error)?;
-    if known > 0 {
-        return Err(error(
-            StatusCode::CONFLICT,
-            "DRAW_ALREADY_KNOWN",
-            "O concurso já consta nos resultados locais. Consulte o próximo concurso novamente.",
-        ));
+    if !input.historical {
+        let known: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM results WHERE contest>=?")
+            .bind(input.contest)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_error)?;
+        if known > 0 {
+            return Err(error(
+                StatusCode::CONFLICT,
+                "DRAW_ALREADY_KNOWN",
+                "O concurso já consta nos resultados locais. Consulte o próximo concurso novamente.",
+            ));
+        }
     }
-    let today: String = sqlx::query_scalar("SELECT date('now', '-3 hours')")
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db_error)?;
+    let ref_date = if price_ref_date.is_empty() {
+        sqlx::query_scalar::<_, String>("SELECT date('now', '-3 hours')")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_error)?
+    } else {
+        price_ref_date
+    };
     let mut price_cache: BTreeMap<usize, i64> = BTreeMap::new();
     let mut added = 0;
     for numbers in &games {
         let price_cents = if let Some(&cached) = price_cache.get(&numbers.len()) {
             cached
         } else {
-            let resolved = resolve_price_cents(&mut tx, numbers.len(), &today)
+            let resolved = resolve_price_cents(&mut tx, numbers.len(), &ref_date)
                 .await
                 .map_err(db_error)?;
             price_cache.insert(numbers.len(), resolved);
@@ -318,14 +383,19 @@ async fn save(State(jobs): State<Jobs>, Json(input): Json<Save>) -> ApiResult<Va
         };
         let mask = numbers.iter().fold(0i64, |mask, n| mask | (1 << (n - 1)));
         let result=sqlx::query("INSERT INTO bets(id,contest,draw_date,numbers,mask,source,price_cents) VALUES(?,?,?,?,?,?,?) ON CONFLICT(contest,mask) DO NOTHING")
-            .bind(uuid::Uuid::new_v4().to_string()).bind(input.contest).bind(&input.draw_date)
+            .bind(uuid::Uuid::new_v4().to_string()).bind(input.contest).bind(&draw_date)
             .bind(serde_json::to_string(numbers).expect("integer array"))
-            .bind(mask).bind(&target.source).bind(price_cents).execute(&mut *tx).await.map_err(db_error)?;
+            .bind(mask).bind(&source).bind(price_cents).execute(&mut *tx).await.map_err(db_error)?;
         added += result.rows_affected();
     }
+    let settled = if input.historical && added > 0 {
+        settle(&mut tx).await.map_err(db_error)?
+    } else {
+        0
+    };
     tx.commit().await.map_err(db_error)?;
     Ok(Json(
-        json!({"added":added,"duplicates":games.len() as u64-added,"contest":input.contest}),
+        json!({"added":added,"duplicates":games.len() as u64-added,"contest":input.contest,"settled":settled}),
     ))
 }
 #[derive(Deserialize)]

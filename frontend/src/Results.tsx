@@ -19,6 +19,14 @@ import { request } from './api';
 import type { Connection, Job, ResultsPage, Draw } from './api';
 
 const busyStates = ['running', 'applying', 'cancelling'];
+const hasReviewItems = (current: Job | null) =>
+  !!current &&
+  current.state === 'review' &&
+  ((current.report?.new ?? 0) > 0 ||
+    (current.report?.dates_completed ?? 0) > 0 ||
+    (current.report?.rejected ?? 0) > 0 ||
+    (current.report?.conflicts ?? 0) > 0 ||
+    (current.report?.issues.length ?? 0) > 0);
 const drawDate = (value?: string | null) =>
   value ? value.split('-').reverse().join('/') : 'Não informada';
 const importDate = (value?: string | null) =>
@@ -55,13 +63,17 @@ export function Results({
   const [selectedDraw, setSelectedDraw] = useState<Draw | null>(null);
   const [backingUp, setBackingUp] = useState(false);
   const [backupNotice, setBackupNotice] = useState('');
+  const [importNotice, setImportNotice] = useState('');
   const board = useRef<HTMLElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const mounted = useRef(true);
   const lastCompleted = useRef('');
+  const autoDismissed = useRef('');
   const summary = connection.summary;
   const online = connection.state === 'online';
-  const busy = starting || (!!job && (busyStates.includes(job.state) || job.state === 'review'));
+  const showImportPanel =
+    !!job && job.state !== 'cancelled' && (job.state !== 'review' || hasReviewItems(job));
+  const busy = starting || (!!job && (busyStates.includes(job.state) || hasReviewItems(job)));
   const lastPage = Math.max(0, Math.ceil((contest ? 1 : (summary?.total ?? 0)) / 30) - 1);
 
   useEffect(() => {
@@ -116,6 +128,19 @@ export function Results({
       clearTimeout(timer);
     };
   }, [job?.id, job?.state, pollEpoch]);
+
+  useEffect(() => {
+    if (job?.state === 'review' && !hasReviewItems(job) && autoDismissed.current !== job.id) {
+      autoDismissed.current = job.id;
+      const id = job.id;
+      setImportNotice('Base já atualizada — nenhum resultado novo para revisar.');
+      setJob(null);
+      void request<Job>(`/tasks/${id}/cancel`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(8000),
+      }).catch(() => {});
+    }
+  }, [job]);
 
   useEffect(() => {
     if (job?.state === 'completed' && lastCompleted.current !== job.id) {
@@ -175,6 +200,7 @@ export function Results({
 
   async function start(path: string, file?: File) {
     setError('');
+    setImportNotice('');
     setStarting(true);
     try {
       if (file && (!file.name.toLowerCase().endsWith('.xlsx') || file.size > 10 * 1024 * 1024))
@@ -323,13 +349,18 @@ export function Results({
           <strong>{backupNotice}</strong>
         </p>
       )}
+      {importNotice && (
+        <p className="last-import" role="status">
+          <strong>{importNotice}</strong>
+        </p>
+      )}
       {!!summary?.dates_missing && (
         <p className="date-note">
           {number(summary.dates_missing)} concursos ainda sem data. Use Atualizar Resultados para
           conferir e preencher as datas a partir do histórico oficial.
         </p>
       )}
-      {job && (
+      {showImportPanel && job && (
         <section className="import-review" aria-labelledby="import-heading">
           <div className="panel-heading">
             <div>
