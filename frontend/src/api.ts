@@ -75,6 +75,35 @@ export interface DrawIndicators extends Draw {
   rows: number[];
   columns: number[];
 }
+export interface CycleNumberSeen {
+  number: number;
+  first_contest: number;
+}
+export interface CurrentCycle {
+  cycle: number;
+  start_contest: number;
+  last_contest: number;
+  draws_elapsed: number;
+  closed: boolean;
+  drawn: CycleNumberSeen[];
+  missing: number[];
+}
+export interface ClosedCycle {
+  cycle: number;
+  start_contest: number;
+  end_contest: number;
+  duration: number;
+  closing_numbers: number[];
+}
+export interface CyclesSummary {
+  total_closed: number;
+  mean_duration: number | null;
+  min_duration: number | null;
+  max_duration: number | null;
+  distribution: Bucket[];
+  current: CurrentCycle | null;
+  closed_cycles: ClosedCycle[];
+}
 export interface Analysis {
   data_revision: number;
   window: WindowInfo;
@@ -83,6 +112,7 @@ export interface Analysis {
   historical: Aggregate;
   frequencies: Frequency[];
   examples: DrawIndicators[];
+  cycles?: CyclesSummary;
 }
 export interface ResultsPage {
   rows: Draw[];

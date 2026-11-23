@@ -48,6 +48,8 @@ export function Analytics({
   const [sort, setSort] = useState('number');
   const [metricKey, setMetricKey] = useState('evens');
   const [compositionKey, setCompositionKey] = useState('evens');
+  const [cyclePage, setCyclePage] = useState(0);
+  const [cycleCopyNotice, setCycleCopyNotice] = useState('');
   const online = connection.state === 'online';
 
   useEffect(() => {
@@ -655,6 +657,254 @@ export function Analytics({
             </div>
           </section>
 
+          {analysis.cycles && analysis.cycles.current && (
+            <section className="analysis-section spaced-section" aria-labelledby="cycles-heading">
+              <div className="analysis-section-heading">
+                <div>
+                  <h2 id="cycles-heading">Ciclo das Dezenas</h2>
+                  <p>
+                    Fechamento acumulado das 25 dezenas desde o concurso{' '}
+                    {analysis.historical_window.first_contest ?? 1} até{' '}
+                    {analysis.historical_window.last_contest ?? '—'} · revisão{' '}
+                    {analysis.data_revision}.
+                  </p>
+                </div>
+                <span className="subtle-badge">
+                  Ciclo {integer(analysis.cycles.current.cycle)} ·{' '}
+                  {analysis.cycles.current.closed
+                    ? 'Fechado (25/25)'
+                    : `${25 - analysis.cycles.current.missing.length}/25 sorteadas`}
+                </span>
+              </div>
+              <div className="cycles-layout">
+                <div className="cycles-current-card">
+                  <dl
+                    className="bets-summary-strip cycles-strip"
+                    aria-label="Resumo do ciclo atual"
+                  >
+                    <div>
+                      <dt>Início</dt>
+                      <dd>Concurso {integer(analysis.cycles.current.start_contest)}</dd>
+                    </div>
+                    <div>
+                      <dt>Último analisado</dt>
+                      <dd>Concurso {integer(analysis.cycles.current.last_contest)}</dd>
+                    </div>
+                    <div>
+                      <dt>Concursos no ciclo</dt>
+                      <dd>{integer(analysis.cycles.current.draws_elapsed)}</dd>
+                    </div>
+                    <div>
+                      <dt>Faltam</dt>
+                      <dd>{integer(analysis.cycles.current.missing.length)}</dd>
+                    </div>
+                  </dl>
+                  {analysis.cycles.current.closed ? (
+                    <p className="cycles-status-note" role="status">
+                      Ciclo {integer(analysis.cycles.current.cycle)} concluído no concurso{' '}
+                      <strong>{integer(analysis.cycles.current.last_contest)}</strong> (todas as 25
+                      dezenas saíram). O próximo concurso inicia o ciclo{' '}
+                      {integer(analysis.cycles.current.cycle + 1)} zerado (0/25).
+                    </p>
+                  ) : (
+                    <div className="cycles-missing-box">
+                      <div className="cycles-missing-heading">
+                        <h3>
+                          Dezenas que faltam para fechar o ciclo (
+                          {analysis.cycles.current.missing.length})
+                        </h3>
+                        <button
+                          type="button"
+                          className="button button-secondary button-compact"
+                          onClick={() => {
+                            const text = analysis.cycles!.current!.missing.map(digits).join(' ');
+                            void navigator.clipboard
+                              ?.writeText(text)
+                              .then(() => setCycleCopyNotice('Dezenas faltantes copiadas.'))
+                              .catch(() => setCycleCopyNotice(`Faltantes: ${text}`));
+                          }}
+                        >
+                          Copiar Faltantes
+                        </button>
+                      </div>
+                      <div className="cycles-missing-list" aria-label="Dezenas faltantes no ciclo">
+                        {analysis.cycles.current.missing.map((n) => (
+                          <span key={n}>{digits(n)}</span>
+                        ))}
+                      </div>
+                      {cycleCopyNotice && (
+                        <p className="cycles-copy-notice" role="status">
+                          {cycleCopyNotice}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  <dl
+                    className="bets-summary-strip cycles-strip"
+                    aria-label="Estatísticas históricas dos ciclos fechados"
+                  >
+                    <div>
+                      <dt>Ciclos fechados</dt>
+                      <dd>{integer(analysis.cycles.total_closed)}</dd>
+                    </div>
+                    <div>
+                      <dt>Duração média</dt>
+                      <dd>{decimal(analysis.cycles.mean_duration)} concursos</dd>
+                    </div>
+                    <div>
+                      <dt>Mínimo</dt>
+                      <dd>
+                        {analysis.cycles.min_duration != null
+                          ? `${integer(analysis.cycles.min_duration)} concursos`
+                          : '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Máximo</dt>
+                      <dd>
+                        {analysis.cycles.max_duration != null
+                          ? `${integer(analysis.cycles.max_duration)} concursos`
+                          : '—'}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+                <div className="cycles-board-panel">
+                  <h3>Volante do Ciclo Atual</h3>
+                  <LotterySlip>
+                    <div
+                      className="lottery-board cycle-board"
+                      aria-label="Volante do ciclo atual: dezenas de 1 a 25"
+                    >
+                      {Array.from({ length: 25 }, (_, idx) => {
+                        const num = idx + 1;
+                        const seen = analysis.cycles!.current!.drawn.find((d) => d.number === num);
+                        return (
+                          <span
+                            key={num}
+                            className={seen ? 'is-drawn' : 'is-cycle-missing'}
+                            title={
+                              seen
+                                ? `Dezena ${digits(num)}: saiu no concurso ${seen.first_contest}`
+                                : `Dezena ${digits(num)}: ainda não saiu neste ciclo`
+                            }
+                            aria-label={
+                              seen
+                                ? `Dezena ${digits(num)}, já sorteada no concurso ${seen.first_contest}`
+                                : `Dezena ${digits(num)}, falta sair no ciclo`
+                            }
+                          >
+                            {digits(num)}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </LotterySlip>
+                  <p className="comparison-slip-caption">
+                    Roxo: já saiu no ciclo · Âmbar: falta sair para completar as 25.
+                  </p>
+                </div>
+              </div>
+              {analysis.cycles.total_closed > 0 && (
+                <div className="cycles-tables-grid">
+                  <div>
+                    <h3 className="cycles-subheading">Distribuição por Duração</h3>
+                    <div
+                      className="analysis-table-wrap"
+                      tabIndex={0}
+                      aria-label="Distribuição de duração dos ciclos fechados"
+                    >
+                      <table className="analysis-table">
+                        <thead>
+                          <tr>
+                            <th scope="col">Concursos</th>
+                            <th scope="col">Ciclos</th>
+                            <th scope="col">%</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {analysis.cycles.distribution.map((bucket) => (
+                            <tr key={bucket.value}>
+                              <td>{integer(bucket.value)}</td>
+                              <td>{integer(bucket.count)}</td>
+                              <td>{decimal(bucket.percentage)}%</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                  <div>
+                    <h3 className="cycles-subheading">Últimos Ciclos Fechados</h3>
+                    <div
+                      className="analysis-table-wrap"
+                      tabIndex={0}
+                      aria-label="Histórico de ciclos fechados"
+                    >
+                      <table className="analysis-table">
+                        <thead>
+                          <tr>
+                            <th scope="col">Ciclo</th>
+                            <th scope="col">Início</th>
+                            <th scope="col">Fechamento</th>
+                            <th scope="col">Duração</th>
+                            <th scope="col" className="text-cell">
+                              Dezenas de Fechamento
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {analysis.cycles.closed_cycles
+                            .slice(cyclePage * 10, cyclePage * 10 + 10)
+                            .map((item) => (
+                              <tr key={item.cycle}>
+                                <td>{integer(item.cycle)}</td>
+                                <td>{integer(item.start_contest)}</td>
+                                <td>{integer(item.end_contest)}</td>
+                                <td>{integer(item.duration)}</td>
+                                <td className="text-cell">
+                                  {item.closing_numbers.map(digits).join(' ')}
+                                </td>
+                              </tr>
+                            ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    {analysis.cycles.closed_cycles.length > 10 && (
+                      <div className="combo-pagination cycles-pagination">
+                        <button
+                          type="button"
+                          className="button button-secondary button-compact"
+                          disabled={cyclePage === 0}
+                          onClick={() => setCyclePage((p) => Math.max(0, p - 1))}
+                        >
+                          Anterior
+                        </button>
+                        <span>
+                          Página {cyclePage + 1} de{' '}
+                          {Math.ceil(analysis.cycles.closed_cycles.length / 10)}
+                        </span>
+                        <button
+                          type="button"
+                          className="button button-secondary button-compact"
+                          disabled={(cyclePage + 1) * 10 >= analysis.cycles.closed_cycles.length}
+                          onClick={() => setCyclePage((p) => p + 1)}
+                        >
+                          Próxima
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+              <p className="analysis-footnote">
+                O ciclo acompanha a cobertura histórica das 25 dezenas a partir do concurso 1. Como
+                cada sorteio é independente, dezenas faltantes no ciclo não possuem maior
+                probabilidade teórica de sorteio.
+              </p>
+            </section>
+          )}
+
           <section className="analysis-conclusion" aria-labelledby="conclusion-heading">
             <h2 id="conclusion-heading">Resumo Descritivo</h2>
             <p>
@@ -700,6 +950,13 @@ export function Analytics({
             Ranking de frequência decrescente, com desempate por dezena crescente: 8 quentes, 9
             neutras e 8 frias. A comparação geral usa todos os resultados da mesma revisão,
             incluindo a própria janela; é descritiva, não um teste preditivo.
+          </dd>
+          <dt>Ciclo das Dezenas</dt>
+          <dd>
+            A partir do concurso 1, acumula todas as dezenas sorteadas até que as 25 apareçam ao
+            menos uma vez. Ao fechar as 25 dezenas, o concurso seguinte inicia um novo ciclo zerado.
+            É uma medida descritiva do histórico, sem efeito sobre a probabilidade de sorteios
+            futuros.
           </dd>
           <dt>Janelas</dt>
           <dd>

@@ -20,12 +20,21 @@ pub struct Caixa {
 }
 
 #[derive(Deserialize)]
+struct RateioItem {
+    faixa: u8,
+    #[serde(rename = "valorPremio")]
+    valor_premio: f64,
+}
+
+#[derive(Deserialize)]
 struct Payload {
     numero: i64,
     #[serde(rename = "dataApuracao")]
     date: Option<String>,
     #[serde(rename = "listaDezenas")]
     numbers: Vec<String>,
+    #[serde(default, rename = "listaRateioPremio")]
+    rateio: Vec<RateioItem>,
 }
 
 impl Caixa {
@@ -198,6 +207,20 @@ fn decode(bytes: &[u8]) -> Result<Draw, String> {
         .as_deref()
         .map(crate::domain::parse_date)
         .transpose()?;
+    for item in payload.rateio {
+        if !item.valor_premio.is_finite() || item.valor_premio <= 0.0 {
+            continue;
+        }
+        let cents = (item.valor_premio * 100.0).round() as i64;
+        if cents <= 0 {
+            continue;
+        }
+        match item.faixa {
+            1 => draw.prize_15_cents = Some(cents),
+            2 => draw.prize_14_cents = Some(cents),
+            _ => {}
+        }
+    }
     Ok(draw)
 }
 
@@ -213,6 +236,18 @@ mod tests {
             validate_base("https://servicebus3.caixa.gov.br.evil.test/portaldeloterias").is_err()
         );
         assert!(decode(br#"{"numero":1,"listaDezenas":["01"]}"#).is_err());
+        let with_rateio = decode(
+            br#"{"numero":3835,"dataApuracao":"22/11/2026","listaDezenas":["01","02","03","04","05","06","07","08","09","10","11","12","13","14","15"],"listaRateioPremio":[{"faixa":1,"valorPremio":969054.85},{"faixa":2,"valorPremio":2161.58},{"faixa":3,"valorPremio":35.0}]}"#,
+        )
+        .unwrap();
+        assert_eq!(with_rateio.prize_15_cents, Some(96_905_485));
+        assert_eq!(with_rateio.prize_14_cents, Some(216_158));
+        let accumulated = decode(
+            br#"{"numero":3832,"dataApuracao":"17/11/2026","listaDezenas":["01","02","03","04","05","06","07","08","09","10","11","12","13","14","15"],"listaRateioPremio":[{"faixa":1,"valorPremio":0.0},{"faixa":2,"valorPremio":1896.35}]}"#,
+        )
+        .unwrap();
+        assert_eq!(accumulated.prize_15_cents, None);
+        assert_eq!(accumulated.prize_14_cents, Some(189_635));
     }
     #[tokio::test]
     async fn http_failure_and_cancellation_are_recoverable() {

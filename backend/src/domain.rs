@@ -7,6 +7,10 @@ pub struct Draw {
     #[serde(default)]
     pub draw_date: Option<String>,
     pub numbers: [u8; 15],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prize_15_cents: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prize_14_cents: Option<i64>,
 }
 
 impl Draw {
@@ -26,6 +30,8 @@ impl Draw {
             contest,
             draw_date: None,
             numbers: numbers.try_into().expect("15 dezenas validadas"),
+            prize_15_cents: None,
+            prize_14_cents: None,
         })
     }
 }

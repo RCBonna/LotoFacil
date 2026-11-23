@@ -89,7 +89,7 @@ const examples = [
   'Gere 10 jogos com 8 pares, entre 4 e 6 primos, mantendo 01 e 13 e excluindo 25',
   'Gere 20 jogos; histórico completo; fibonacci entre 3 e 5; soma entre 180 e 220',
   'Gere 10 jogos; 8 pares; 7 ímpares; entre 4 e 6 primos; no máximo 13 dezenas em comum com qualquer concurso do histórico',
-  'Gere 10 jogos; últimos 30 concursos',
+  'Gere 10 jogos; últimos 30 concursos; 9 repetidas fixas do último concurso',
 ];
 function gameValue(g: Game, key: string): number | string {
   if (key === 'historical_overlap') return g.historical_overlap;
@@ -140,13 +140,6 @@ export function Generation({ connection }: { connection: Connection }) {
     initialDraft.selectedExample
   );
   const [seed, setSeed] = useState('');
-  const [useReference, setUseReference] = useState(initialDraft.selectedExample === 4);
-  const [referenceMode, setReferenceMode] = useState('latest');
-  const [referenceCount, setReferenceCount] = useState(9);
-  const [repeatMode, setRepeatMode] = useState<'variable' | 'fixed'>(
-    initialDraft.selectedExample === 4 ? 'fixed' : 'variable'
-  );
-  const [referenceContest, setReferenceContest] = useState('');
   const [maxOverlap, setMaxOverlap] = useState<'auto' | 13 | 14>(initialDraft.maxOverlap);
   const [selectedGames, setSelectedGames] = useState<number[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -230,11 +223,6 @@ export function Generation({ connection }: { connection: Connection }) {
       });
       setText(s.text);
       setAnalysisSummary(s.summary);
-      setUseReference(false);
-      setReferenceCount(9);
-      setRepeatMode('variable');
-      setReferenceMode('latest');
-      setReferenceContest('');
       setMaxOverlap('auto');
       setSelectedExample(5);
     } catch (e) {
@@ -265,10 +253,6 @@ export function Generation({ connection }: { connection: Connection }) {
           body: JSON.stringify({
             text,
             seed,
-            reference_count: useReference ? referenceCount : null,
-            repeat_mode: repeatMode,
-            reference_contest:
-              useReference && referenceMode === 'contest' ? Number(referenceContest) : null,
             max_historical_overlap: maxOverlap === 'auto' ? null : maxOverlap,
           }),
         })
@@ -393,8 +377,9 @@ export function Generation({ connection }: { connection: Connection }) {
           />
         </label>
         <p id="generation-help">
-          Informe quantidade e filtros. O texto será interpretado localmente; você confere as regras
-          antes de gerar.
+          Informe quantidade e filtros. Para repetir dezenas de um concurso, escreva por exemplo{' '}
+          <code>9 repetidas fixas do último concurso</code>,{' '}
+          <code>9 repetidas do concurso 3830</code> ou <code>repetidas entre 8 e 10</code>.
         </p>
         <div className="generation-examples">
           <button
@@ -416,11 +401,6 @@ export function Generation({ connection }: { connection: Connection }) {
               key={example}
               onClick={() => {
                 edit(example);
-                setUseReference(i === 4);
-                setReferenceCount(9);
-                setRepeatMode(i === 4 ? 'fixed' : 'variable');
-                setReferenceMode('latest');
-                setReferenceContest('');
                 setMaxOverlap('auto');
                 setSelectedExample(i);
               }}
@@ -440,93 +420,6 @@ export function Generation({ connection }: { connection: Connection }) {
             {analysisSummary}
           </p>
         )}
-        <fieldset className="generation-reference" disabled={busy || running}>
-          <legend>Repetição de um Concurso</legend>
-          <label className="bet-confirmation">
-            <input
-              type="checkbox"
-              checked={useReference}
-              onChange={(e) => {
-                setUseReference(e.target.checked);
-                setSelectedExample(null);
-                resetSteps();
-              }}
-            />
-            Usar dezenas de um concurso de referência
-          </label>
-          {useReference && (
-            <div className="analysis-filters">
-              <label className="filter-field">
-                Quantidade de Dezenas da Referência
-                <select
-                  value={referenceCount}
-                  onChange={(e) => {
-                    setReferenceCount(Number(e.target.value));
-                    setSelectedExample(null);
-                    resetSteps();
-                  }}
-                >
-                  {[8, 9, 10].map((n) => (
-                    <option key={n} value={n}>
-                      {n} dezenas
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="filter-field">
-                Composição das Dezenas da Referência
-                <select
-                  value={repeatMode}
-                  onChange={(e) => {
-                    setRepeatMode(e.target.value as 'variable' | 'fixed');
-                    setSelectedExample(null);
-                    resetSteps();
-                  }}
-                >
-                  <option value="variable">Variar por jogo</option>
-                  <option value="fixed">Escolher automaticamente e fixar em todos</option>
-                </select>
-              </label>
-              <label className="filter-field">
-                Concurso de Referência
-                <select
-                  value={referenceMode}
-                  onChange={(e) => {
-                    setReferenceMode(e.target.value);
-                    setSelectedExample(null);
-                    resetSteps();
-                  }}
-                >
-                  <option value="latest">Último concurso da base local</option>
-                  <option value="contest">Escolher concurso</option>
-                </select>
-              </label>
-              {referenceMode === 'contest' && (
-                <label className="filter-field">
-                  Número do Concurso de Referência
-                  <input
-                    type="number"
-                    min="1"
-                    max="1000000"
-                    required
-                    value={referenceContest}
-                    onChange={(e) => {
-                      setReferenceContest(e.target.value);
-                      setSelectedExample(null);
-                      resetSteps();
-                    }}
-                  />
-                </label>
-              )}
-            </div>
-          )}
-          <p>
-            A quantidade é exata: as demais dezenas vêm de fora do concurso de referência. No modo
-            fixo, o aplicativo escolhe um único subconjunto pela semente, respeitando fixas e
-            exclusões. Os demais filtros e o teto histórico continuam valendo; podem limitar ou
-            impedir a geração.
-          </p>
-        </fieldset>
         <div className="analysis-filters generation-overlap-control">
           <label className="filter-field">
             Coincidência Histórica Máxima
@@ -1058,7 +951,9 @@ export function Generation({ connection }: { connection: Connection }) {
         <p>
           Use “Gere 10 jogos”, “últimos 30 concursos”, “histórico completo” ou “concursos 1 a 100”.
           Sem janela explícita, usamos os últimos 30 concursos. Dezenas: “fixas 01 13” e “excluir
-          25”. Filtros: “8 pares”, “entre 4 e 6 primos” ou “soma entre 180 e 220”.
+          25”. Repetição de concurso: “repetidas entre 8 e 10”, “9 repetidas fixas do último
+          concurso” ou “9 repetidas fixas do concurso 3830”. Filtros: “8 pares”, “entre 4 e 6
+          primos” ou “soma entre 180 e 220”.
         </p>
         <p>
           Indicadores: pares, ímpares, primos, moldura, miolo, fibonacci, soma, sequência (maior

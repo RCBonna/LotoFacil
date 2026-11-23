@@ -12,7 +12,7 @@ use std::{
 use tokio_util::sync::CancellationToken;
 
 const COLUMNS: &str =
-    "contest,n01,n02,n03,n04,n05,n06,n07,n08,n09,n10,n11,n12,n13,n14,n15,draw_date";
+    "contest,n01,n02,n03,n04,n05,n06,n07,n08,n09,n10,n11,n12,n13,n14,n15,draw_date,prize_15_cents,prize_14_cents";
 
 #[derive(Clone)]
 pub struct Storage {
@@ -53,12 +53,12 @@ impl Storage {
         let schema: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&pool)
             .await?;
-        if schema > 5 {
+        if schema > 6 {
             return Err(sqlx::Error::Protocol(
                 "Banco pertence a uma versão mais recente da aplicação.".into(),
             ));
         }
-        if (1..5).contains(&schema)
+        if (1..6).contains(&schema)
             && let Some(parent) = path.parent()
         {
             let backup_dir = parent.join("backups");
@@ -84,7 +84,7 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
-        if (1..5).contains(&schema) {
+        if (1..6).contains(&schema) {
             let has_price: i64 = sqlx::query_scalar(
                 "SELECT COUNT(*) FROM pragma_table_info('bets') WHERE name='price_cents'",
             )
@@ -105,8 +105,21 @@ impl Storage {
                     .execute(&mut *tx)
                     .await?;
             }
+            for column in ["prize_15_cents", "prize_14_cents"] {
+                let exists: i64 = sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM pragma_table_info('results') WHERE name=?",
+                )
+                .bind(column)
+                .fetch_one(&mut *tx)
+                .await?;
+                if exists == 0 {
+                    sqlx::query(&format!("ALTER TABLE results ADD COLUMN {column} INTEGER"))
+                        .execute(&mut *tx)
+                        .await?;
+                }
+            }
         }
-        sqlx::query("PRAGMA user_version=5")
+        sqlx::query("PRAGMA user_version=6")
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
@@ -196,25 +209,37 @@ impl Storage {
         let mut report = compare(parsed, &existing);
         let query = format!(
             "INSERT INTO results ({COLUMNS}) VALUES ({})",
-            vec!["?"; 17].join(",")
+            vec!["?"; 19].join(",")
         );
         for draw in &parsed.draws {
             if cancel.is_cancelled() {
                 return Err("Operação cancelada. Nenhuma alteração aplicada.".into());
             }
             if let Some(old) = existing.get(&draw.contest) {
-                if old.numbers == draw.numbers
-                    && old.draw_date.is_none()
-                    && draw.draw_date.is_some()
-                {
-                    sqlx::query(
-                        "UPDATE results SET draw_date=? WHERE contest=? AND draw_date IS NULL",
-                    )
-                    .bind(&draw.draw_date)
-                    .bind(draw.contest)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(db_error)?;
+                if old.numbers == draw.numbers {
+                    if old.draw_date.is_none() && draw.draw_date.is_some() {
+                        sqlx::query(
+                            "UPDATE results SET draw_date=? WHERE contest=? AND draw_date IS NULL",
+                        )
+                        .bind(&draw.draw_date)
+                        .bind(draw.contest)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(db_error)?;
+                    }
+                    if (old.prize_15_cents.is_none() && draw.prize_15_cents.is_some())
+                        || (old.prize_14_cents.is_none() && draw.prize_14_cents.is_some())
+                    {
+                        sqlx::query(
+                            "UPDATE results SET prize_15_cents=COALESCE(prize_15_cents, ?), prize_14_cents=COALESCE(prize_14_cents, ?) WHERE contest=?",
+                        )
+                        .bind(draw.prize_15_cents)
+                        .bind(draw.prize_14_cents)
+                        .bind(draw.contest)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(db_error)?;
+                    }
                 }
                 continue;
             }
@@ -222,7 +247,10 @@ impl Storage {
             for number in draw.numbers {
                 statement = statement.bind(i64::from(number));
             }
-            statement = statement.bind(&draw.draw_date);
+            statement = statement
+                .bind(&draw.draw_date)
+                .bind(draw.prize_15_cents)
+                .bind(draw.prize_14_cents);
             statement.execute(&mut *tx).await.map_err(db_error)?;
             report.added += 1;
         }
@@ -359,6 +387,8 @@ fn decode(row: sqlx::sqlite::SqliteRow) -> Result<Draw, sqlx::Error> {
         contest: row.try_get(0)?,
         draw_date: row.try_get("draw_date")?,
         numbers,
+        prize_15_cents: row.try_get("prize_15_cents")?,
+        prize_14_cents: row.try_get("prize_14_cents")?,
     })
 }
 

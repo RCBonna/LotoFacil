@@ -203,7 +203,68 @@ fn put(r: &mut Rules, issues: &mut Vec<String>, label: &str, min: u32, max: u32)
         }
     }
 }
+#[derive(Default)]
+struct ParsedReference {
+    fixed: bool,
+    contest: Option<i64>,
+    count: Option<u16>,
+    explicit_latest: bool,
+}
+
+fn consume_repeated_suffix(
+    words: &[&str],
+    mut pos: usize,
+    min: u32,
+    max: u32,
+    parsed_ref: &mut ParsedReference,
+    issues: &mut Vec<String>,
+) -> usize {
+    let at = |j: usize| words.get(j).copied().unwrap_or("");
+    let num = |j: usize| at(j).parse::<u32>().ok();
+    if matches!(at(pos), "fixas" | "fixa") {
+        if min != max || !(1..=14).contains(&min) {
+            issues.push(
+                "Para fixar dezenas da referência em todos os jogos, informe uma quantidade exata entre 1 e 14 (ex.: 9 repetidas fixas)."
+                    .into(),
+            );
+        } else {
+            parsed_ref.fixed = true;
+            parsed_ref.count = Some(min as u16);
+        }
+        pos += 1;
+    }
+    let has_prep = matches!(at(pos), "do" | "da" | "no");
+    let next = if has_prep { pos + 1 } else { pos };
+    if (at(next) == "ultimo" && at(next + 1) == "concurso")
+        || (at(next) == "concurso" && at(next + 1) == "anterior")
+    {
+        parsed_ref.explicit_latest = true;
+        if min == max && (1..=14).contains(&min) {
+            parsed_ref.count = Some(min as u16);
+        }
+        pos = next + 2;
+    } else if at(next) == "concurso"
+        && let Some(contest) = num(next + 1)
+    {
+        if !(1..=1_000_000).contains(&contest) {
+            issues.push("Informe um concurso de referência válido.".into());
+        } else {
+            parsed_ref.contest = Some(i64::from(contest));
+            if min == max && (1..=14).contains(&min) {
+                parsed_ref.count = Some(min as u16);
+            }
+        }
+        pos = next + 2;
+    }
+    pos
+}
+
 pub(crate) fn parse(text: &str) -> (Rules, WindowQuery, Vec<String>) {
+    let (r, q, issues, _) = parse_with_reference(text);
+    (r, q, issues)
+}
+
+fn parse_with_reference(text: &str) -> (Rules, WindowQuery, Vec<String>, ParsedReference) {
     let normalized = normalize(text);
     let words: Vec<_> = normalized
         .split(|c: char| !c.is_alphanumeric())
@@ -218,6 +279,7 @@ pub(crate) fn parse(text: &str) -> (Rules, WindowQuery, Vec<String>) {
     };
     let mut q = WindowQuery::default();
     let mut issues = vec![];
+    let mut parsed_ref = ParsedReference::default();
     if normalized
         .as_bytes()
         .windows(2)
@@ -282,9 +344,18 @@ pub(crate) fn parse(text: &str) -> (Rules, WindowQuery, Vec<String>) {
                 i += 2;
                 continue;
             }
-            if metric(at(i + 1)).is_some() {
+            if at(i + 1) == "dezenas" && metric(at(i + 2)).is_some_and(|(m, _)| m == "repeated") {
+                put(&mut r, &mut issues, at(i + 2), n, n);
+                i = consume_repeated_suffix(&words, i + 3, n, n, &mut parsed_ref, &mut issues);
+                continue;
+            }
+            if let Some((m, _)) = metric(at(i + 1)) {
                 put(&mut r, &mut issues, at(i + 1), n, n);
-                i += 2;
+                i = if m == "repeated" {
+                    consume_repeated_suffix(&words, i + 2, n, n, &mut parsed_ref, &mut issues)
+                } else {
+                    i + 2
+                };
                 continue;
             }
         }
@@ -368,41 +439,62 @@ pub(crate) fn parse(text: &str) -> (Rules, WindowQuery, Vec<String>) {
             continue;
         }
         // "entre 4 e 6 primos" or "primos entre 4 e 6".
-        if w == "entre"
-            && num(i + 1).is_some()
-            && at(i + 2) == "e"
-            && num(i + 3).is_some()
-            && metric(at(i + 4)).is_some()
-        {
-            put(
-                &mut r,
-                &mut issues,
-                at(i + 4),
-                num(i + 1).unwrap(),
-                num(i + 3).unwrap(),
-            );
-            i += 5;
-            continue;
+        if w == "entre" && num(i + 1).is_some() && at(i + 2) == "e" && num(i + 3).is_some() {
+            let a = num(i + 1).unwrap();
+            let b = num(i + 3).unwrap();
+            if at(i + 4) == "dezenas" && metric(at(i + 5)).is_some_and(|(m, _)| m == "repeated") {
+                put(&mut r, &mut issues, at(i + 5), a, b);
+                i = consume_repeated_suffix(&words, i + 6, a, b, &mut parsed_ref, &mut issues);
+                continue;
+            }
+            if let Some((m, _)) = metric(at(i + 4)) {
+                put(&mut r, &mut issues, at(i + 4), a, b);
+                i = if m == "repeated" {
+                    consume_repeated_suffix(&words, i + 5, a, b, &mut parsed_ref, &mut issues)
+                } else {
+                    i + 5
+                };
+                continue;
+            }
         }
-        if metric(w).is_some() {
+        if let Some((m, _)) = metric(w) {
             if at(i + 1) == "entre"
                 && num(i + 2).is_some()
                 && at(i + 3) == "e"
                 && num(i + 4).is_some()
             {
-                put(
-                    &mut r,
-                    &mut issues,
-                    w,
-                    num(i + 2).unwrap(),
-                    num(i + 4).unwrap(),
-                );
-                i += 5;
+                let a = num(i + 2).unwrap();
+                let b = num(i + 4).unwrap();
+                put(&mut r, &mut issues, w, a, b);
+                i = if m == "repeated" {
+                    consume_repeated_suffix(&words, i + 5, a, b, &mut parsed_ref, &mut issues)
+                } else {
+                    i + 5
+                };
+                continue;
+            }
+            if m == "repeated" && matches!(at(i + 1), "fixas" | "fixa") && num(i + 2).is_some() {
+                let n = num(i + 2).unwrap();
+                put(&mut r, &mut issues, w, n, n);
+                if !(1..=14).contains(&n) {
+                    issues.push(
+                        "Para fixar dezenas da referência em todos os jogos, informe uma quantidade exata entre 1 e 14 (ex.: 9 repetidas fixas)."
+                            .into(),
+                    );
+                } else {
+                    parsed_ref.fixed = true;
+                    parsed_ref.count = Some(n as u16);
+                }
+                i = consume_repeated_suffix(&words, i + 3, n, n, &mut parsed_ref, &mut issues);
                 continue;
             }
             if let Some(n) = num(i + 1) {
                 put(&mut r, &mut issues, w, n, n);
-                i += 2;
+                i = if m == "repeated" {
+                    consume_repeated_suffix(&words, i + 2, n, n, &mut parsed_ref, &mut issues)
+                } else {
+                    i + 2
+                };
                 continue;
             }
         }
@@ -449,7 +541,7 @@ pub(crate) fn parse(text: &str) -> (Rules, WindowQuery, Vec<String>) {
     if min > 15 || max < 15 {
         issues.push("Quentes, neutras e frias não permitem totalizar 15 dezenas.".into())
     }
-    (r, q, issues)
+    (r, q, issues, parsed_ref)
 }
 fn top_interval(
     selected: &analytics::Metric,
@@ -644,7 +736,7 @@ async fn preview(
             "Texto ou semente muito longos.",
         ));
     }
-    let (mut rules, query, mut issues) = parse(&input.text);
+    let (mut rules, query, mut issues, parsed_ref) = parse_with_reference(&input.text);
     if let Some(limit) = input.max_historical_overlap {
         if !(10..=14).contains(&limit) {
             return Err(fail(
@@ -661,14 +753,14 @@ async fn preview(
             rules.max_historical_overlap = limit;
         }
     }
-    let reference_count = input.reference_count.or(input.nine_repeated.then_some(9));
-    if reference_count.is_some_and(|count| !(8..=10).contains(&count)) {
+    let input_reference_count = input.reference_count.or(input.nine_repeated.then_some(9));
+    if input_reference_count.is_some_and(|count| !(1..=14).contains(&count)) {
         return Err(fail(
             StatusCode::BAD_REQUEST,
-            "Escolha 8, 9 ou 10 dezenas da referência.",
+            "Escolha entre 1 e 14 dezenas da referência.",
         ));
     }
-    if let Some(count) = reference_count {
+    if let Some(count) = input_reference_count {
         if rules
             .bounds
             .get("repeated")
@@ -684,6 +776,13 @@ async fn preview(
             },
         );
     }
+    let effective_reference_count = input_reference_count.or(parsed_ref.count);
+    let effective_repeat_mode = if parsed_ref.fixed {
+        RepeatMode::Fixed
+    } else {
+        input.repeat_mode
+    };
+    let effective_reference_contest = input.reference_contest.or(parsed_ref.contest);
     let (revision, all) = e.storage.snapshot().await.map_err(|_| {
         fail(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -703,10 +802,11 @@ async fn preview(
             .unwrap_or("unavailable")
             .to_string()
     });
-    let reference_number = if reference_count.is_some() {
-        input
-            .reference_contest
-            .or_else(|| all.keys().next_back().copied())
+    let reference_number = if effective_reference_contest.is_some()
+        || effective_reference_count.is_some()
+        || parsed_ref.explicit_latest
+    {
+        effective_reference_contest.or_else(|| all.keys().next_back().copied())
     } else {
         analysis.window.last_contest
     };
@@ -718,9 +818,9 @@ async fn preview(
         .seed
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let mut reference_selection = reference_count.map(|count| ReferenceSelection {
+    let mut reference_selection = effective_reference_count.map(|count| ReferenceSelection {
         count,
-        mode: input.repeat_mode,
+        mode: effective_repeat_mode,
         fixed: vec![],
     });
     if let (Some(selection), Some(reference)) = (reference_selection.as_mut(), reference.as_ref())
@@ -872,6 +972,8 @@ fn evaluate(numbers: [u8; 15], p: &Preview) -> Game {
         draw_date: None,
         contest: p.reference.as_ref().map_or(1, |d| d.contest + 1),
         numbers,
+        prize_15_cents: None,
+        prize_14_cents: None,
     };
     let indicators = analytics::indicators(&draw, p.reference.as_ref());
     let count = |key: &str| {

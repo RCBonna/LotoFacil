@@ -113,8 +113,14 @@ fn comb(n: usize, k: usize) -> i64 {
     result
 }
 
-fn fixed_gain_cents(numbers_count: usize, hits: i64, base_15_cents: i64) -> i64 {
-    if !(11..=13).contains(&hits) || !(15..=20).contains(&numbers_count) {
+fn compute_gain_cents(
+    numbers_count: usize,
+    hits: i64,
+    base_15_cents: i64,
+    prize_14_cents: Option<i64>,
+    prize_15_cents: Option<i64>,
+) -> i64 {
+    if !(11..=15).contains(&hits) || !(15..=20).contains(&numbers_count) {
         return 0;
     }
     let h = hits as usize;
@@ -123,13 +129,15 @@ fn fixed_gain_cents(numbers_count: usize, hits: i64, base_15_cents: i64) -> i64 
     for k in 11..=h {
         let misses_needed = 15usize.saturating_sub(k);
         if misses_needed <= total_misses {
-            let mult = match k {
-                11 => 2,
-                12 => 4,
-                13 => 10,
+            let tier_value = match k {
+                11 => 2 * base_15_cents,
+                12 => 4 * base_15_cents,
+                13 => 10 * base_15_cents,
+                14 => prize_14_cents.unwrap_or(0),
+                15 => prize_15_cents.unwrap_or(0),
                 _ => 0,
             };
-            total += comb(h, k) * comb(total_misses, misses_needed) * mult * base_15_cents;
+            total += comb(h, k) * comb(total_misses, misses_needed) * tier_value;
         }
     }
     total
@@ -449,8 +457,8 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
         .await
         .map_err(db_error)?;
     let winning_sql = format!(
-        "SELECT json_array_length(b.numbers) numbers_count, b.hits, b.prize_cents, ({base15_expr}) base15_cents
-         FROM bets b WHERE (? IS NULL OR b.contest=?) AND (? IS NULL OR b.draw_date=?) AND (b.hits >= 11 OR b.prize_cents IS NOT NULL)"
+        "SELECT json_array_length(b.numbers) numbers_count, b.hits, b.prize_cents, r.prize_14_cents, r.prize_15_cents, ({base15_expr}) base15_cents
+         FROM bets b LEFT JOIN results r ON r.contest = b.contest WHERE (? IS NULL OR b.contest=?) AND (? IS NULL OR b.draw_date=?) AND (b.hits >= 11 OR b.prize_cents IS NOT NULL)"
     );
     let winning_rows = sqlx::query(&winning_sql)
         .bind(query.contest)
@@ -466,8 +474,12 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
         let hits: Option<i64> = w.try_get("hits").map_err(db_error)?;
         let cnt: i64 = w.try_get("numbers_count").map_err(db_error)?;
         let base15: i64 = w.try_get("base15_cents").map_err(db_error)?;
+        let official_14: Option<i64> = w.try_get("prize_14_cents").map_err(db_error)?;
+        let official_15: Option<i64> = w.try_get("prize_15_cents").map_err(db_error)?;
         gain_cents += prize.unwrap_or_else(|| {
-            hits.map_or(0, |h| fixed_gain_cents(cnt.max(0) as usize, h, base15))
+            hits.map_or(0, |h| {
+                compute_gain_cents(cnt.max(0) as usize, h, base15, official_14, official_15)
+            })
         });
     }
     let total: i64 = stats_row.try_get("total").map_err(db_error)?;
@@ -494,7 +506,7 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
         (page * 30) as i64
     };
     let sql = format!(
-        "SELECT b.*,r.draw_date actual_date,({}) result_mask,({price_expr}) effective_price_cents,({base15_expr}) base15_cents FROM bets b LEFT JOIN results r ON r.contest=b.contest WHERE (? IS NULL OR b.contest=?) AND (? IS NULL OR b.draw_date=?) ORDER BY b.contest DESC,b.created_at DESC,b.id LIMIT ? OFFSET ?",
+        "SELECT b.*,r.draw_date actual_date,r.prize_14_cents,r.prize_15_cents,({}) result_mask,({price_expr}) effective_price_cents,({base15_expr}) base15_cents FROM bets b LEFT JOIN results r ON r.contest=b.contest WHERE (? IS NULL OR b.contest=?) AND (? IS NULL OR b.draw_date=?) ORDER BY b.contest DESC,b.created_at DESC,b.id LIMIT ? OFFSET ?",
         result_mask()
     );
     let records = sqlx::query(&sql)
@@ -531,8 +543,13 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
         let hits: Option<i64> = row.try_get("hits").map_err(db_error)?;
         let prize_cents: Option<i64> = row.try_get("prize_cents").map_err(db_error)?;
         let base15_cents: i64 = row.try_get("base15_cents").map_err(db_error)?;
-        let row_gain_cents = prize_cents
-            .unwrap_or_else(|| hits.map_or(0, |h| fixed_gain_cents(numbers.len(), h, base15_cents)));
+        let official_14: Option<i64> = row.try_get("prize_14_cents").map_err(db_error)?;
+        let official_15: Option<i64> = row.try_get("prize_15_cents").map_err(db_error)?;
+        let row_gain_cents = prize_cents.unwrap_or_else(|| {
+            hits.map_or(0, |h| {
+                compute_gain_cents(numbers.len(), h, base15_cents, official_14, official_15)
+            })
+        });
         rows.push(json!({"id":row.try_get::<String,_>("id").map_err(db_error)?,"contest":row.try_get::<i64,_>("contest").map_err(db_error)?,"draw_date":row.try_get::<String,_>("draw_date").map_err(db_error)?,"created_at":row.try_get::<String,_>("created_at").map_err(db_error)?,"numbers":numbers,"price_cents":row.try_get::<i64,_>("effective_price_cents").map_err(db_error)?,"prize_cents":prize_cents,"gain_cents":row_gain_cents,"hits":hits,"checked_at":row.try_get::<Option<String>,_>("checked_at").map_err(db_error)?,"actual_date":row.try_get::<Option<String>,_>("actual_date").map_err(db_error)?,"matched":matched,"missed":missed}));
     }
     let dates: Vec<String> =
@@ -661,4 +678,29 @@ async fn save_prices(State(jobs): State<Jobs>, Json(input): Json<SavePrices>) ->
     let payload = load_prices_payload(&mut tx).await.map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
     Ok(Json(payload))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compute_gain_uses_official_rateio_for_14_and_15_hits() {
+        assert_eq!(compute_gain_cents(15, 11, 350, Some(216_158), Some(96_905_485)), 700);
+        assert_eq!(compute_gain_cents(15, 12, 350, Some(216_158), Some(96_905_485)), 1_400);
+        assert_eq!(compute_gain_cents(15, 13, 350, Some(216_158), Some(96_905_485)), 3_500);
+        assert_eq!(
+            compute_gain_cents(15, 14, 350, Some(216_158), Some(96_905_485)),
+            216_158
+        );
+        assert_eq!(
+            compute_gain_cents(15, 15, 350, Some(216_158), Some(96_905_485)),
+            96_905_485
+        );
+        // 16 dezenas com 14 acertos = 2 premios de 14 acertos + 14 premios de 13 acertos
+        assert_eq!(
+            compute_gain_cents(16, 14, 350, Some(200_000), Some(90_000_000)),
+            2 * 200_000 + 14 * 3_500
+        );
+    }
 }

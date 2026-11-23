@@ -75,6 +75,31 @@ function fixture() {
         columns: [3, 3, 3, 3, 3],
       },
     ],
+    cycles: {
+      total_closed: 1,
+      mean_duration: 4.0,
+      min_duration: 4,
+      max_duration: 4,
+      distribution: [{ value: 4, count: 1, percentage: 100 }],
+      current: {
+        cycle: 2,
+        start_contest: 5,
+        last_contest: 6,
+        draws_elapsed: 2,
+        closed: false,
+        drawn: Array.from({ length: 20 }, (_, i) => ({ number: i + 1, first_contest: 5 })),
+        missing: [21, 22, 23, 24, 25],
+      },
+      closed_cycles: [
+        {
+          cycle: 1,
+          start_contest: 1,
+          end_contest: 4,
+          duration: 4,
+          closing_numbers: [24, 25],
+        },
+      ],
+    },
   };
 }
 test.beforeEach(async ({ page }) => {
@@ -105,6 +130,10 @@ test('análises mostram frequência, classes e indicadores sem inventar atraso',
     page.getByRole('heading', { name: 'Frequência das Dezenas', exact: true })
   ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Resumo Descritivo', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Ciclo das Dezenas', exact: true })).toBeVisible();
+  await expect(page.locator('.cycles-missing-list span')).toHaveCount(5);
+  await expect(page.locator('.cycle-board .is-cycle-missing')).toHaveCount(5);
+  await expect(page.getByRole('button', { name: 'Copiar Faltantes', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Dezena 25, Fria, 0 ocorrências', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Dezena 25', exact: true })).toBeVisible();
   await expect(page.getByText('Não aferido', { exact: true })).toBeVisible();

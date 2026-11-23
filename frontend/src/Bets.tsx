@@ -1670,9 +1670,8 @@ export function Bets({ connection }: { connection: Connection }) {
                                       className="button button-secondary button-compact"
                                       onClick={() => {
                                         setEditingPrizeId(b.id);
-                                        setPrizeInput(
-                                          b.prize_cents ? centsToInput(b.prize_cents) : ''
-                                        );
+                                        const initial = b.prize_cents ?? b.gain_cents ?? 0;
+                                        setPrizeInput(initial > 0 ? centsToInput(initial) : '');
                                       }}
                                     >
                                       {(b.gain_cents ?? 0) > 0 ? 'Editar' : 'Informar'}

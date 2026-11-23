@@ -601,3 +601,51 @@
   - Quando uma atualização/leitura retorna em `review` sem nada para gravar (todos zerados), o painel permanece oculto, a tarefa vazia é encerrada automaticamente no serviço (liberando os botões) e é exibida uma mensagem discreta de status (`Base já atualizada — nenhum resultado novo para revisar.`).
 - **Testes:** Adicionado cenário em `tests/results-dates.spec.ts` validando a ocultação do painel e a liberação do botão **Atualizar Resultados**.
 - **Validação:** `npm run audit:deliver` aprovado; `tests/foundation.spec.ts` (13/13) e `tests/results-dates.spec.ts` (3/3) aprovados. Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.20 18:56**. Sem commit/push.
+
+### Menu Interativo e Abertura no Chrome em Iniciar-LotoFacil.ps1 (23/11/2026)
+
+- **Iniciador (`Iniciar-LotoFacil.ps1`, `Docs/Iniciar-LotoFacil.ps1`):**
+  - Corrigida a causa da falha silenciosa no Windows PowerShell 5.1: arquivo regravado com UTF-8 BOM e fallback do caminho `LotoFácil` via `[char]0x00E1` + detecção automática por `$PSScriptRoot`.
+  - Adicionado menu interativo ao executar sem parâmetros (`[1] Iniciar servico e abrir no Chrome`, `[2] Abrir no Chrome`, `[3] Parar servico (baixar)`, `[0] Sair`), exibindo o status atual (`ATIVO` ou `PARADO`) e pausando em caso de erro para leitura.
+  - Adicionada função `Open-InChrome` para abrir `http://127.0.0.1:4780` diretamente no Google Chrome (com fallback para o navegador padrão se o Chrome não for encontrado).
+  - Preservada compatibilidade total com `-Parar`, `-SemNavegador` e `-Iniciar` (usados por `npm run audit:deliver`). Sem commit/push.
+
+### Unificação da Repetição de Concurso no Texto de Geração (23/11/2026 19:24)
+
+- **Parser e Backend (`backend/src/generation.rs`):**
+  - Estendido o parser local (`parse_with_reference`) para interpretar cláusulas completas de repetição diretamente no texto: `9 repetidas fixas`, `9 repetidas fixas do último concurso`, `9 repetidas do concurso 3830`, `9 repetidas fixas do concurso 3830`, `repetidas entre 8 e 10 do concurso 3830` (incluindo variantes como `do concurso anterior` e `dezenas repetidas`).
+  - Mantida compatibilidade retroativa com os campos estruturados da API (`reference_count`, `reference_contest`, `repeat_mode`).
+- **Interface (`frontend/src/Generation.tsx`):**
+  - Removido o quadro **Repetição de um Concurso**, eliminando conflitos entre texto e controles paralelos.
+  - Atualizado o modelo **Referência Fixa** para preencher `Gere 10 jogos; últimos 30 concursos; 9 repetidas fixas do último concurso`, além da dica abaixo do campo e da seção **Regras Aceitas e Limites**.
+- **Documentação e Testes:**
+  - Atualizados `Docs/MANUAL-DO-USUARIO.md` e `tests/bets.spec.ts` (validando `9 repetidas do concurso 1` e `8 repetidas fixas do concurso 1`).
+- **Validação:** `npm run audit:deliver` aprovado; `tests/generation.spec.ts` (3/3) e `tests/bets.spec.ts` (3/3) aprovados em 390, 768 e 1440 px com Axe WCAG 2.1 AA sem violações. Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.23 19:24**. Sem commit/push.
+
+### Ciclo das Dezenas (Fechamento das 25 Dezenas) em Análises (23/11/2026 19:48)
+
+- **Backend (`backend/src/analytics.rs`):**
+  - Implementado `compute_cycles` sobre todo o histórico local a partir do concurso 1, acumulando as 25 dezenas em máscara de bits até fechar o ciclo e reiniciar no concurso seguinte.
+  - Adicionados `cycles` (`current`, `total_closed`, `mean_duration`, `min_duration`, `max_duration`, `distribution`, `closed_cycles`) ao payload de `GET /api/analytics`.
+  - Quando o último concurso da base fecha exatamente o ciclo (25/25), `current.closed = true` exibe o ciclo recém-concluído avisando que o próximo concurso inicia o próximo ciclo zerado (0/25).
+  - Adicionado teste unitário `cycles_track_closing_and_restart`.
+- **Interface (`frontend/src/api.ts`, `frontend/src/Analytics.tsx`, `frontend/src/analytics.css`):**
+  - Adicionada a seção **Ciclo das Dezenas** em **Análises** com: resumo do ciclo atual, lista de dezenas faltantes + botão **Copiar Faltantes**, volante 5 × 5 destacando em âmbar as dezenas que faltam sair (com tooltip do concurso de primeira ocorrência para as sorteadas), resumo estatístico histórico (fechados, média, mínimo, máximo), tabela de distribuição por duração e tabela paginada dos últimos ciclos fechados.
+  - Incluída nota descritiva de independência estatística dos sorteios e definição em **Como os Indicadores são Calculados**.
+- **Documentação e Testes:**
+  - Atualizados `Docs/MANUAL-DO-USUARIO.md` e `tests/analytics.spec.ts` (6/6 cenários aprovados em desktop, tablet e mobile com Axe WCAG 2.1 AA sem violações).
+- **Validação:** `npm run audit:deliver` aprovado e serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.23 19:48**. Sem commit/push.
+
+### Rateio Oficial Automático (14 e 15 Acertos) (23/11/2026 20:24)
+
+- **API da Caixa e Banco (`backend/src/source.rs`, `backend/src/domain.rs`, `backend/src/schema.sql`, `backend/src/storage.rs`):**
+  - Confirmado na resposta oficial da Caixa o campo `listaRateioPremio` (`faixa: 1` = 15 acertos, `faixa: 2` = 14 acertos, valor em `valorPremio`).
+  - Adicionadas as colunas `prize_15_cents` e `prize_14_cents` em `results` (migração `user_version = 6` com backup automático prévio via `VACUUM INTO`).
+  - `source::decode` extrai e converte para centavos os prêmios oficiais de 14 e 15 acertos (ignorando `0.0` quando acumulado), gravados automaticamente em `storage::apply` (inclusive preenchendo colunas ausentes em concursos já existentes com as mesmas dezenas).
+- **Cálculo de Ganho (`backend/src/bets.rs`, `frontend/src/Bets.tsx`):**
+  - Evoluído `compute_gain_cents` para calcular automaticamente o ganho de 11 a 15 acertos (15 a 20 dezenas) usando `results.prize_14_cents` e `results.prize_15_cents`, mantendo `bets.prize_cents` manual como sobrescrita de exceção.
+  - Em `Bets.tsx`, o botão **Editar** para 14/15 acertos agora pré-preenche o campo com o valor oficial calculado quando ainda não há edição manual.
+- **Documentação e Testes:**
+  - Atualizado `Docs/MANUAL-DO-USUARIO.md`.
+  - `npm run audit:deliver` aprovado e `node scripts/backend.mjs test --release` aprovado (**30/30 testes Rust**, incluindo `validates_official_configuration_and_payload` e `compute_gain_uses_official_rateio_for_14_and_15_hits`).
+  - Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.23 20:24**. Sem commit/push.

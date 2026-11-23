@@ -79,6 +79,43 @@ pub struct DrawIndicators {
 }
 
 #[derive(Clone, Debug, Serialize)]
+pub struct CycleNumberSeen {
+    pub number: u8,
+    pub first_contest: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CurrentCycle {
+    pub cycle: usize,
+    pub start_contest: i64,
+    pub last_contest: i64,
+    pub draws_elapsed: usize,
+    pub closed: bool,
+    pub drawn: Vec<CycleNumberSeen>,
+    pub missing: Vec<u8>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ClosedCycle {
+    pub cycle: usize,
+    pub start_contest: i64,
+    pub end_contest: i64,
+    pub duration: u16,
+    pub closing_numbers: Vec<u8>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CyclesSummary {
+    pub total_closed: usize,
+    pub mean_duration: Option<f64>,
+    pub min_duration: Option<u16>,
+    pub max_duration: Option<u16>,
+    pub distribution: Vec<Bucket>,
+    pub current: Option<CurrentCycle>,
+    pub closed_cycles: Vec<ClosedCycle>,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct Analysis {
     pub data_revision: i64,
     pub window: Window,
@@ -87,6 +124,7 @@ pub struct Analysis {
     pub historical: Aggregate,
     pub frequencies: Vec<Frequency>,
     pub examples: Vec<DrawIndicators>,
+    pub cycles: CyclesSummary,
 }
 
 pub fn indicators(draw: &Draw, previous: Option<&Draw>) -> DrawIndicators {
@@ -319,7 +357,139 @@ pub fn analyze(
         historical: aggregate(&all_items),
         frequencies,
         examples: selected.iter().rev().take(10).cloned().collect(),
+        cycles: compute_cycles(all),
     })
+}
+
+fn compute_cycles(draws: &BTreeMap<i64, Draw>) -> CyclesSummary {
+    if draws.is_empty() {
+        return CyclesSummary {
+            total_closed: 0,
+            mean_duration: None,
+            min_duration: None,
+            max_duration: None,
+            distribution: vec![],
+            current: None,
+            closed_cycles: vec![],
+        };
+    }
+    const ALL_MASK: u32 = (1u32 << 25) - 1;
+    let total_draws = draws.len();
+    let mut cycle_num = 1usize;
+    let mut start_contest: Option<i64> = None;
+    let mut last_contest = 0i64;
+    let mut draws_in_cycle = 0usize;
+    let mut seen_contest = [None::<i64>; 25];
+    let mut mask = 0u32;
+    let mut closed_cycles = Vec::new();
+    let mut last_closed_current: Option<CurrentCycle> = None;
+
+    for (idx, draw) in draws.values().enumerate() {
+        if start_contest.is_none() {
+            start_contest = Some(draw.contest);
+        }
+        last_contest = draw.contest;
+        draws_in_cycle += 1;
+        let mut newly_seen = Vec::new();
+        for &n in &draw.numbers {
+            let bit = 1u32 << (n - 1);
+            if (mask & bit) == 0 {
+                mask |= bit;
+                seen_contest[usize::from(n - 1)] = Some(draw.contest);
+                newly_seen.push(n);
+            }
+        }
+        if mask == ALL_MASK {
+            newly_seen.sort_unstable();
+            let start = start_contest.unwrap();
+            closed_cycles.push(ClosedCycle {
+                cycle: cycle_num,
+                start_contest: start,
+                end_contest: draw.contest,
+                duration: draws_in_cycle as u16,
+                closing_numbers: newly_seen,
+            });
+            if idx + 1 == total_draws {
+                let drawn = (1u8..=25)
+                    .map(|number| CycleNumberSeen {
+                        number,
+                        first_contest: seen_contest[usize::from(number - 1)].unwrap_or(draw.contest),
+                    })
+                    .collect();
+                last_closed_current = Some(CurrentCycle {
+                    cycle: cycle_num,
+                    start_contest: start,
+                    last_contest: draw.contest,
+                    draws_elapsed: draws_in_cycle,
+                    closed: true,
+                    drawn,
+                    missing: vec![],
+                });
+            }
+            cycle_num += 1;
+            start_contest = None;
+            draws_in_cycle = 0;
+            seen_contest = [None; 25];
+            mask = 0;
+        }
+    }
+
+    let current = if let Some(start) = start_contest {
+        let mut drawn = Vec::new();
+        let mut missing = Vec::new();
+        for number in 1u8..=25 {
+            if let Some(first_contest) = seen_contest[usize::from(number - 1)] {
+                drawn.push(CycleNumberSeen {
+                    number,
+                    first_contest,
+                });
+            } else {
+                missing.push(number);
+            }
+        }
+        Some(CurrentCycle {
+            cycle: cycle_num,
+            start_contest: start,
+            last_contest,
+            draws_elapsed: draws_in_cycle,
+            closed: false,
+            drawn,
+            missing,
+        })
+    } else {
+        last_closed_current
+    };
+
+    let total_closed = closed_cycles.len();
+    let mut counts: BTreeMap<u16, usize> = BTreeMap::new();
+    let mut sum = 0u64;
+    let mut min_duration = None;
+    let mut max_duration = None;
+    for c in &closed_cycles {
+        *counts.entry(c.duration).or_insert(0) += 1;
+        sum += u64::from(c.duration);
+        min_duration = Some(min_duration.map_or(c.duration, |m: u16| m.min(c.duration)));
+        max_duration = Some(max_duration.map_or(c.duration, |m: u16| m.max(c.duration)));
+    }
+    let distribution = counts
+        .into_iter()
+        .map(|(value, count)| Bucket {
+            value,
+            count,
+            percentage: percent(count, total_closed),
+        })
+        .collect();
+    closed_cycles.reverse();
+
+    CyclesSummary {
+        total_closed,
+        mean_duration: (total_closed > 0).then(|| sum as f64 / total_closed as f64),
+        min_duration,
+        max_duration,
+        distribution,
+        current,
+        closed_cycles,
+    }
 }
 
 #[cfg(test)]
@@ -490,5 +660,31 @@ mod tests {
                 .all(|m| m.mean.is_none() && m.modes.is_empty())
         );
         assert!(result.frequencies.iter().all(|x| x.category.is_none()));
+        assert_eq!(result.cycles.total_closed, 0);
+        assert!(result.cycles.current.is_none());
+    }
+    #[test]
+    fn cycles_track_closing_and_restart() {
+        let mut map = BTreeMap::new();
+        map.insert(1, Draw::new(1, (1..=15).collect()).unwrap());
+        map.insert(2, Draw::new(2, (11..=25).collect()).unwrap());
+        let closed_at_end = analyze(&map, &WindowQuery::default(), 1).unwrap().cycles;
+        assert_eq!(closed_at_end.total_closed, 1);
+        assert_eq!(closed_at_end.min_duration, Some(2));
+        assert_eq!(closed_at_end.max_duration, Some(2));
+        let cur = closed_at_end.current.as_ref().unwrap();
+        assert!(cur.closed);
+        assert_eq!(cur.cycle, 1);
+        assert!(cur.missing.is_empty());
+
+        map.insert(3, Draw::new(3, (1..=15).collect()).unwrap());
+        let open_next = analyze(&map, &WindowQuery::default(), 2).unwrap().cycles;
+        assert_eq!(open_next.total_closed, 1);
+        let cur2 = open_next.current.as_ref().unwrap();
+        assert!(!cur2.closed);
+        assert_eq!(cur2.cycle, 2);
+        assert_eq!(cur2.start_contest, 3);
+        assert_eq!(cur2.draws_elapsed, 1);
+        assert_eq!(cur2.missing, (16u8..=25).collect::<Vec<_>>());
     }
 }

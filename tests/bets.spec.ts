@@ -114,12 +114,7 @@ for (const width of [390, 768, 1440]) {
     });
     await page.goto('http://127.0.0.1:4780/');
     await page.getByRole('button', { name: 'Gerar Jogos', exact: true }).click();
-    await page.getByLabel('Descreva os Jogos').fill('Gere 2 jogos');
-    await page.getByLabel('Usar dezenas de um concurso de referência').check();
-    await page
-      .getByRole('combobox', { name: 'Concurso de Referência', exact: true })
-      .selectOption('contest');
-    await page.getByLabel('Número do Concurso de Referência').fill('1');
+    await page.getByLabel('Descreva os Jogos').fill('Gere 2 jogos; 9 repetidas do concurso 1');
     const response = page.waitForResponse((r) => r.url().endsWith('/api/generation/preview'));
     await page.getByRole('button', { name: 'Interpretar Texto', exact: true }).click();
     const preview = await (await response).json();
@@ -148,12 +143,9 @@ for (const width of [390, 768, 1440]) {
     for (const game of saved!.games)
       expect(game.filter((n) => preview.reference.numbers.includes(n))).toHaveLength(9);
     await page
-      .getByRole('combobox', { name: 'Quantidade de Dezenas da Referência', exact: true })
-      .selectOption('8');
+      .getByLabel('Descreva os Jogos')
+      .fill('Gere 2 jogos; 8 repetidas fixas do concurso 1');
     await expect(page.getByRole('heading', { name: 'Jogos Gerados' })).toHaveCount(0);
-    await page
-      .getByRole('combobox', { name: 'Composição das Dezenas da Referência', exact: true })
-      .selectOption('fixed');
     const fixedResponse = page.waitForResponse((r) => r.url().endsWith('/api/generation/preview'));
     await page.getByRole('button', { name: 'Interpretar Texto', exact: true }).click();
     const fixed = await (await fixedResponse).json();
@@ -171,9 +163,7 @@ for (const width of [390, 768, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true
     );
-    await page
-      .getByRole('combobox', { name: 'Quantidade de Dezenas da Referência', exact: true })
-      .selectOption('10');
+    await page.getByLabel('Descreva os Jogos').fill('Gere 2 jogos; 10 repetidas do concurso 1');
     await expect(page.getByRole('heading', { name: 'Jogos Gerados' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Confira as Regras' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Minhas Apostas', exact: true }).click();
