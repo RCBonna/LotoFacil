@@ -11,8 +11,7 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
-const COLUMNS: &str =
-    "contest,n01,n02,n03,n04,n05,n06,n07,n08,n09,n10,n11,n12,n13,n14,n15,draw_date,prize_15_cents,prize_14_cents,prize_tiers_json";
+const COLUMNS: &str = "contest,n01,n02,n03,n04,n05,n06,n07,n08,n09,n10,n11,n12,n13,n14,n15,draw_date,prize_15_cents,prize_14_cents,prize_tiers_json";
 
 #[derive(Clone)]
 pub struct Storage {
@@ -117,9 +116,11 @@ impl Storage {
                 .fetch_one(&mut *tx)
                 .await?;
                 if exists == 0 {
-                    sqlx::query(&format!("ALTER TABLE results ADD COLUMN {column} {col_type}"))
-                        .execute(&mut *tx)
-                        .await?;
+                    sqlx::query(&format!(
+                        "ALTER TABLE results ADD COLUMN {column} {col_type}"
+                    ))
+                    .execute(&mut *tx)
+                    .await?;
                 }
             }
         }

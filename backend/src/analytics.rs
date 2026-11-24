@@ -413,7 +413,8 @@ fn compute_cycles(draws: &BTreeMap<i64, Draw>) -> CyclesSummary {
                 let drawn = (1u8..=25)
                     .map(|number| CycleNumberSeen {
                         number,
-                        first_contest: seen_contest[usize::from(number - 1)].unwrap_or(draw.contest),
+                        first_contest: seen_contest[usize::from(number - 1)]
+                            .unwrap_or(draw.contest),
                     })
                     .collect();
                 last_closed_current = Some(CurrentCycle {

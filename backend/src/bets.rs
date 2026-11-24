@@ -341,7 +341,11 @@ async fn save(State(jobs): State<Jobs>, Json(input): Json<Save>) -> ApiResult<Va
                     "Informe uma data válida para o concurso anterior.",
                 )
             })?;
-            (parsed.clone(), "registro-historico-manual".to_string(), parsed)
+            (
+                parsed.clone(),
+                "registro-historico-manual".to_string(),
+                parsed,
+            )
         }
     } else {
         let target = official_next().await?;
@@ -434,7 +438,12 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
             "Escolha uma data prevista válida.",
         ));
     }
-    let hits_clause = match query.hits.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let hits_clause = match query
+        .hits
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         None => "1=1".to_string(),
         Some("pending") => "b.hits IS NULL".to_string(),
         Some("winning") | Some("11+") => "b.hits >= 11".to_string(),
@@ -609,10 +618,7 @@ async fn load_prices_payload(tx: &mut SqliteConnection) -> Result<Value, sqlx::E
                 r.try_get::<String, _>("effective_from")?,
                 r.try_get::<i64, _>("price_cents")?,
             ),
-            None => (
-                today.clone(),
-                default_price_cents(count as usize),
-            ),
+            None => (today.clone(), default_price_cents(count as usize)),
         };
         current.push(json!({
             "numbers_count": count,
@@ -655,8 +661,13 @@ async fn list_prices(State(jobs): State<Jobs>) -> ApiResult<Value> {
 }
 
 async fn save_prices(State(jobs): State<Jobs>, Json(input): Json<SavePrices>) -> ApiResult<Value> {
-    let effective_from = crate::domain::parse_date(&input.effective_from)
-        .map_err(|_| error(StatusCode::BAD_REQUEST, "INVALID_DATE", "Informe uma data de vigência válida."))?;
+    let effective_from = crate::domain::parse_date(&input.effective_from).map_err(|_| {
+        error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_DATE",
+            "Informe uma data de vigência válida.",
+        )
+    })?;
     let mut by_count = BTreeMap::new();
     for entry in &input.prices {
         if !(15..=20).contains(&entry.numbers_count)
@@ -702,9 +713,18 @@ mod tests {
 
     #[test]
     fn compute_gain_uses_official_rateio_for_14_and_15_hits() {
-        assert_eq!(compute_gain_cents(15, 11, 350, Some(216_158), Some(96_905_485)), 700);
-        assert_eq!(compute_gain_cents(15, 12, 350, Some(216_158), Some(96_905_485)), 1_400);
-        assert_eq!(compute_gain_cents(15, 13, 350, Some(216_158), Some(96_905_485)), 3_500);
+        assert_eq!(
+            compute_gain_cents(15, 11, 350, Some(216_158), Some(96_905_485)),
+            700
+        );
+        assert_eq!(
+            compute_gain_cents(15, 12, 350, Some(216_158), Some(96_905_485)),
+            1_400
+        );
+        assert_eq!(
+            compute_gain_cents(15, 13, 350, Some(216_158), Some(96_905_485)),
+            3_500
+        );
         assert_eq!(
             compute_gain_cents(15, 14, 350, Some(216_158), Some(96_905_485)),
             216_158
