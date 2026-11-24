@@ -214,6 +214,127 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.import-prizes {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+}
+.import-prize-card {
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg);
+}
+.import-prize-card h4 {
+  margin: 0 0 10px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-link);
+}
+.import-prize-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px 20px;
+  margin: 0;
+}
+.import-prize-list > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.import-prize-list dt {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+.import-prize-list dd {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-muted);
+}
+.board-prizes {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
+}
+.board-prizes h3 {
+  margin: 0 0 10px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+.board-prizes > p {
+  margin: 0 0 10px;
+  font-size: 0.75rem;
+  color: var(--color-muted);
+  line-height: 1.45;
+}
+.board-prize-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+.board-prize-list > div {
+  padding-bottom: 8px;
+  border-bottom: 1px solid oklch(0.26 0.008 255);
+}
+.board-prize-list > div:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.board-prize-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.board-prize-row dt {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+.board-prize-row dd {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: oklch(0.76 0.15 150);
+}
+.board-prize-row dd.is-muted {
+  color: var(--color-muted);
+  font-weight: 500;
+}
+.board-prize-winners {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-muted);
+}
+.board-prize-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--color-link);
+}
+.board-prize-action {
+  width: 100%;
+  font-weight: 600;
+}
+.board-prize-action:disabled {
+  opacity: 0.6;
+}
+.board-prize-error {
+  margin-top: 8px;
+  font-size: 0.75rem;
+  color: var(--color-error);
+}
 main {
   padding-bottom: 32px;
 }

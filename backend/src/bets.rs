@@ -411,6 +411,7 @@ struct List {
     page: Option<usize>,
     contest: Option<i64>,
     draw_date: Option<String>,
+    hits: Option<String>,
     export: Option<bool>,
 }
 async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<Value> {
@@ -433,6 +434,21 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
             "Escolha uma data prevista válida.",
         ));
     }
+    let hits_clause = match query.hits.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        None => "1=1".to_string(),
+        Some("pending") => "b.hits IS NULL".to_string(),
+        Some("winning") | Some("11+") => "b.hits >= 11".to_string(),
+        Some(raw) => match raw.parse::<i64>() {
+            Ok(n) if (0..=15).contains(&n) => format!("b.hits = {n}"),
+            _ => {
+                return Err(error(
+                    StatusCode::BAD_REQUEST,
+                    "INVALID_HITS",
+                    "Escolha uma quantidade válida de acertos.",
+                ));
+            }
+        },
+    };
     let mut tx = jobs.storage.pool.begin().await.map_err(db_error)?;
     let price_expr = "COALESCE(b.price_cents, (SELECT p.price_cents FROM bet_prices p WHERE p.numbers_count = json_array_length(b.numbers) AND p.effective_from <= date(b.created_at, '-3 hours') ORDER BY p.effective_from DESC LIMIT 1), (SELECT p.price_cents FROM bet_prices p WHERE p.numbers_count = json_array_length(b.numbers) ORDER BY p.effective_from ASC LIMIT 1), 0)";
     let base15_expr = "COALESCE((SELECT p.price_cents FROM bet_prices p WHERE p.numbers_count = 15 AND p.effective_from <= date(b.created_at, '-3 hours') ORDER BY p.effective_from DESC LIMIT 1), (SELECT p.price_cents FROM bet_prices p WHERE p.numbers_count = 15 ORDER BY p.effective_from ASC LIMIT 1), 350)";
@@ -446,7 +462,7 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
                 COUNT(*) FILTER (WHERE b.hits = 14) h14,
                 COUNT(*) FILTER (WHERE b.hits = 15) h15,
                 COALESCE(SUM({price_expr}), 0) paid_cents
-         FROM bets b WHERE (? IS NULL OR b.contest=?) AND (? IS NULL OR b.draw_date=?)"
+         FROM bets b WHERE (? IS NULL OR b.contest=?) AND (? IS NULL OR b.draw_date=?) AND ({hits_clause})"
     );
     let stats_row = sqlx::query(&stats_sql)
         .bind(query.contest)
@@ -458,7 +474,7 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
         .map_err(db_error)?;
     let winning_sql = format!(
         "SELECT json_array_length(b.numbers) numbers_count, b.hits, b.prize_cents, r.prize_14_cents, r.prize_15_cents, ({base15_expr}) base15_cents
-         FROM bets b LEFT JOIN results r ON r.contest = b.contest WHERE (? IS NULL OR b.contest=?) AND (? IS NULL OR b.draw_date=?) AND (b.hits >= 11 OR b.prize_cents IS NOT NULL)"
+         FROM bets b LEFT JOIN results r ON r.contest = b.contest WHERE (? IS NULL OR b.contest=?) AND (? IS NULL OR b.draw_date=?) AND ({hits_clause}) AND (b.hits >= 11 OR b.prize_cents IS NOT NULL)"
     );
     let winning_rows = sqlx::query(&winning_sql)
         .bind(query.contest)
@@ -506,7 +522,7 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
         (page * 30) as i64
     };
     let sql = format!(
-        "SELECT b.*,r.draw_date actual_date,r.prize_14_cents,r.prize_15_cents,({}) result_mask,({price_expr}) effective_price_cents,({base15_expr}) base15_cents FROM bets b LEFT JOIN results r ON r.contest=b.contest WHERE (? IS NULL OR b.contest=?) AND (? IS NULL OR b.draw_date=?) ORDER BY b.contest DESC,b.created_at DESC,b.id LIMIT ? OFFSET ?",
+        "SELECT b.*,r.draw_date actual_date,r.prize_14_cents,r.prize_15_cents,({}) result_mask,({price_expr}) effective_price_cents,({base15_expr}) base15_cents FROM bets b LEFT JOIN results r ON r.contest=b.contest WHERE (? IS NULL OR b.contest=?) AND (? IS NULL OR b.draw_date=?) AND ({hits_clause}) ORDER BY b.contest DESC,b.created_at DESC,b.id LIMIT ? OFFSET ?",
         result_mask()
     );
     let records = sqlx::query(&sql)

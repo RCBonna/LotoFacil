@@ -649,3 +649,31 @@
   - Atualizado `Docs/MANUAL-DO-USUARIO.md`.
   - `npm run audit:deliver` aprovado e `node scripts/backend.mjs test --release` aprovado (**30/30 testes Rust**, incluindo `validates_official_configuration_and_payload` e `compute_gain_uses_official_rateio_for_14_and_15_hits`).
   - Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.23 20:24**. Sem commit/push.
+
+### Exibição da Premiação (15 a 11 Acertos) em Revisar Importação (24/11/2026 07:27)
+
+- **Backend (`backend/src/domain.rs`, `backend/src/source.rs`):**
+  - Adicionado `PrizeTier` (`hits`, `winners`, `prize_cents`) e `prize_tiers` em `Draw`, populado em `source::decode` a partir de `listaRateioPremio` (`faixa` 1 a 5, `numeroDeGanhadores` e `valorPremio`) ordenado de 15 para 11 acertos.
+- **Interface (`frontend/src/api.ts`, `frontend/src/Results.tsx`, `frontend/src/results.css`):**
+  - Na seção **Concursos Antes da Inclusão** de **Revisar Importação**, exibido o quadro **Premiação · Concurso N** com as 5 faixas (`15` a `11 acertos`), indicando `Não houve acertador` quando `winners === 0` ou `N apostas ganhadoras, valor` em formato pt-BR.
+- **Testes e Validação:** `npm run audit:deliver` aprovado, teste Rust `validates_official_configuration_and_payload` e Playwright `tests/results-dates.spec.ts` aprovados. Serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.24 07:27**. Sem commit/push.
+
+### Filtro por Acertos e Botão Limpar Seleção em Minhas Apostas (24/11/2026 07:36)
+
+- **Backend (`backend/src/bets.rs`):**
+  - Adicionado parâmetro `hits` em `GET /api/bets` aceitando `winning` / `11+`, `pending` ou quantidade exata (`0` a `15`), aplicado sobre o resumo (`total`, `paid_cents`, `gain_cents`, contagens), a tabela paginada e a exportação CSV.
+- **Interface (`frontend/src/Bets.tsx`):**
+  - Reorganizada a barra de filtros de **Minhas Apostas** em ordem linear: **Concurso da Aposta** · **Data Prevista** · **Acertos** (Todos, Premiadas 11 a 15, Aguardando Resultado e 15 a 5 acertos) · **Buscar Apostas** (primário) · **Limpar Seleção** (secundário, limpa filtros ativos e apostas marcadas).
+- **Documentação e Testes:** Atualizados `Docs/MANUAL-DO-USUARIO.md` e `tests/bets.spec.ts`. `npm run audit:deliver` aprovado e serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.24 07:36**. Sem commit/push.
+
+### Persistência da Premiação no SQLite e Painel Abaixo de O Volante (24/11/2026 07:49)
+
+- **Banco e Backend (`backend/src/schema.sql`, `backend/src/storage.rs`, `backend/src/lib.rs`):**
+  - Adicionada a coluna `prize_tiers_json TEXT` em `results` (migração `user_version = 7` com backup automático prévio via `VACUUM INTO`).
+  - `storage::apply` grava as 5 faixas (`15` a `11 acertos`) automaticamente em novas importações e preenche lacunas em concursos existentes; `storage::decode` devolve `prize_tiers` diretamente do SQLite sem novas consultas à Caixa.
+  - Criado o endpoint `POST /api/results/{contest}/prizes` (`storage::save_prize_tiers`) para buscar na Caixa uma única vez concursos antigos ainda sem premiação gravada, validar as dezenas e persistir `prize_tiers_json`, `prize_15_cents` e `prize_14_cents` no SQLite.
+- **Interface (`frontend/src/Results.tsx`, `frontend/src/results.css`):**
+  - Substituído o espaço abaixo de **O Volante** pelo painel **Premiação · Concurso N** (`/impeccable`), mostrando as 5 faixas (`15` a `11 acertos`) com valor em destaque e quantidade de apostas ganhadoras (ou `Acumulou / Não houve acertador`), além do botão **Buscar e Salvar da Caixa** quando um concurso antigo ainda não tiver premiação gravada.
+- **Documentação e Testes:** Atualizados `Docs/MANUAL-DO-USUARIO.md` e `tests/results-dates.spec.ts`. `npm run audit:deliver` aprovado e serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.24 07:49**. Sem commit/push.
+- **Ajuste visual (24/11/2026 18:30, `/impeccable`):** Destacado o botão **Buscar e Salvar da Caixa** no painel **Premiação · Concurso N** (`frontend/src/Results.tsx`, `frontend/src/results.css`), passando para estilo primário azul em largura total (`.button-primary.board-prize-action`) com ícone `ArrowDownToLine`, diferenciando claramente a ação principal do botão secundário **Limpar Volante**. Sem commit/push.
+- **Ajuste visual (24/11/2026 18:48):** Removida a legenda redundante `"Concurso N · 15 dezenas marcadas"` abaixo de **O Volante** quando há concurso selecionado (mantendo apenas o cabeçalho acima) e destacado `"Salvo no banco local."` em azul (`--color-link`) com ícone de confirmação `Check` (SVG) no início (`frontend/src/Results.tsx`, `frontend/src/results.css`). Sem commit/push.

@@ -12,7 +12,7 @@ use std::{
 use tokio_util::sync::CancellationToken;
 
 const COLUMNS: &str =
-    "contest,n01,n02,n03,n04,n05,n06,n07,n08,n09,n10,n11,n12,n13,n14,n15,draw_date,prize_15_cents,prize_14_cents";
+    "contest,n01,n02,n03,n04,n05,n06,n07,n08,n09,n10,n11,n12,n13,n14,n15,draw_date,prize_15_cents,prize_14_cents,prize_tiers_json";
 
 #[derive(Clone)]
 pub struct Storage {
@@ -53,12 +53,12 @@ impl Storage {
         let schema: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&pool)
             .await?;
-        if schema > 6 {
+        if schema > 7 {
             return Err(sqlx::Error::Protocol(
                 "Banco pertence a uma versão mais recente da aplicação.".into(),
             ));
         }
-        if (1..6).contains(&schema)
+        if (1..7).contains(&schema)
             && let Some(parent) = path.parent()
         {
             let backup_dir = parent.join("backups");
@@ -84,7 +84,7 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
-        if (1..6).contains(&schema) {
+        if (1..7).contains(&schema) {
             let has_price: i64 = sqlx::query_scalar(
                 "SELECT COUNT(*) FROM pragma_table_info('bets') WHERE name='price_cents'",
             )
@@ -105,7 +105,11 @@ impl Storage {
                     .execute(&mut *tx)
                     .await?;
             }
-            for column in ["prize_15_cents", "prize_14_cents"] {
+            for (column, col_type) in [
+                ("prize_15_cents", "INTEGER"),
+                ("prize_14_cents", "INTEGER"),
+                ("prize_tiers_json", "TEXT"),
+            ] {
                 let exists: i64 = sqlx::query_scalar(
                     "SELECT COUNT(*) FROM pragma_table_info('results') WHERE name=?",
                 )
@@ -113,13 +117,13 @@ impl Storage {
                 .fetch_one(&mut *tx)
                 .await?;
                 if exists == 0 {
-                    sqlx::query(&format!("ALTER TABLE results ADD COLUMN {column} INTEGER"))
+                    sqlx::query(&format!("ALTER TABLE results ADD COLUMN {column} {col_type}"))
                         .execute(&mut *tx)
                         .await?;
                 }
             }
         }
-        sqlx::query("PRAGMA user_version=6")
+        sqlx::query("PRAGMA user_version=7")
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
@@ -209,12 +213,15 @@ impl Storage {
         let mut report = compare(parsed, &existing);
         let query = format!(
             "INSERT INTO results ({COLUMNS}) VALUES ({})",
-            vec!["?"; 19].join(",")
+            vec!["?"; 20].join(",")
         );
         for draw in &parsed.draws {
             if cancel.is_cancelled() {
                 return Err("Operação cancelada. Nenhuma alteração aplicada.".into());
             }
+            let tiers_json = (!draw.prize_tiers.is_empty())
+                .then(|| serde_json::to_string(&draw.prize_tiers).ok())
+                .flatten();
             if let Some(old) = existing.get(&draw.contest) {
                 if old.numbers == draw.numbers {
                     if old.draw_date.is_none() && draw.draw_date.is_some() {
@@ -229,12 +236,14 @@ impl Storage {
                     }
                     if (old.prize_15_cents.is_none() && draw.prize_15_cents.is_some())
                         || (old.prize_14_cents.is_none() && draw.prize_14_cents.is_some())
+                        || (old.prize_tiers.is_empty() && tiers_json.is_some())
                     {
                         sqlx::query(
-                            "UPDATE results SET prize_15_cents=COALESCE(prize_15_cents, ?), prize_14_cents=COALESCE(prize_14_cents, ?) WHERE contest=?",
+                            "UPDATE results SET prize_15_cents=COALESCE(prize_15_cents, ?), prize_14_cents=COALESCE(prize_14_cents, ?), prize_tiers_json=COALESCE(prize_tiers_json, ?) WHERE contest=?",
                         )
                         .bind(draw.prize_15_cents)
                         .bind(draw.prize_14_cents)
+                        .bind(&tiers_json)
                         .bind(draw.contest)
                         .execute(&mut *tx)
                         .await
@@ -250,7 +259,8 @@ impl Storage {
             statement = statement
                 .bind(&draw.draw_date)
                 .bind(draw.prize_15_cents)
-                .bind(draw.prize_14_cents);
+                .bind(draw.prize_14_cents)
+                .bind(&tiers_json);
             statement.execute(&mut *tx).await.map_err(db_error)?;
             report.added += 1;
         }
@@ -273,6 +283,49 @@ impl Storage {
         }
         tx.commit().await.map_err(db_error)?;
         Ok(report)
+    }
+
+    pub async fn get_contest(&self, contest: i64) -> Result<Option<Draw>, sqlx::Error> {
+        let query = format!("SELECT {COLUMNS} FROM results WHERE contest = ?");
+        let row = sqlx::query(&query)
+            .bind(contest)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.map(decode).transpose()
+    }
+
+    pub async fn save_prize_tiers(&self, draw: &Draw) -> Result<Draw, String> {
+        let existing = self
+            .get_contest(draw.contest)
+            .await
+            .map_err(db_error)?
+            .ok_or_else(|| "Concurso não encontrado na base local.".to_string())?;
+        if existing.numbers != draw.numbers {
+            return Err("As dezenas retornadas pela Caixa divergem do registro local.".into());
+        }
+        let tiers_json = (!draw.prize_tiers.is_empty())
+            .then(|| serde_json::to_string(&draw.prize_tiers).ok())
+            .flatten();
+        sqlx::query(
+            "UPDATE results
+             SET draw_date=COALESCE(draw_date, ?),
+                 prize_15_cents=COALESCE(prize_15_cents, ?),
+                 prize_14_cents=COALESCE(prize_14_cents, ?),
+                 prize_tiers_json=COALESCE(prize_tiers_json, ?)
+             WHERE contest=?",
+        )
+        .bind(&draw.draw_date)
+        .bind(draw.prize_15_cents)
+        .bind(draw.prize_14_cents)
+        .bind(&tiers_json)
+        .bind(draw.contest)
+        .execute(&self.pool)
+        .await
+        .map_err(db_error)?;
+        self.get_contest(draw.contest)
+            .await
+            .map_err(db_error)?
+            .ok_or_else(|| "Concurso não encontrado após atualização.".to_string())
     }
 
     pub async fn create_backup(&self, label: &str) -> Result<BackupInfo, String> {
@@ -383,12 +436,18 @@ fn decode(row: sqlx::sqlite::SqliteRow) -> Result<Draw, sqlx::Error> {
     for (index, number) in numbers.iter_mut().enumerate() {
         *number = row.try_get::<i64, _>(index + 1)? as u8;
     }
+    let prize_tiers_json: Option<String> = row.try_get("prize_tiers_json")?;
+    let prize_tiers = prize_tiers_json
+        .as_deref()
+        .and_then(|raw| serde_json::from_str(raw).ok())
+        .unwrap_or_default();
     Ok(Draw {
         contest: row.try_get(0)?,
         draw_date: row.try_get("draw_date")?,
         numbers,
         prize_15_cents: row.try_get("prize_15_cents")?,
         prize_14_cents: row.try_get("prize_14_cents")?,
+        prize_tiers,
     })
 }
 

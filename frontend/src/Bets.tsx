@@ -834,6 +834,8 @@ export function Bets({ connection }: { connection: Connection }) {
   const [filter, setFilter] = useState('');
   const [dateInput, setDateInput] = useState('');
   const [dateFilter, setDateFilter] = useState('');
+  const [hitsInput, setHitsInput] = useState('');
+  const [hitsFilter, setHitsFilter] = useState('');
   const [dates, setDates] = useState<string[]>([]);
   const [epoch, setEpoch] = useState(0);
   const [data, setData] = useState<{
@@ -865,7 +867,7 @@ export function Bets({ connection }: { connection: Connection }) {
     setError('');
     if (online)
       void request<{ total: number; rows: Bet[]; dates: string[]; summary?: BetSummary }>(
-        `/bets?page=${page}${filter ? `&contest=${filter}` : ''}${dateFilter ? `&draw_date=${dateFilter}` : ''}`,
+        `/bets?page=${page}${filter ? `&contest=${filter}` : ''}${dateFilter ? `&draw_date=${dateFilter}` : ''}${hitsFilter ? `&hits=${encodeURIComponent(hitsFilter)}` : ''}`,
         { signal: controller.signal }
       )
         .then((result) => {
@@ -879,7 +881,7 @@ export function Bets({ connection }: { connection: Connection }) {
             setError(e instanceof Error ? e.message : 'Falha ao consultar apostas.');
         });
     return () => controller.abort();
-  }, [online, page, filter, dateFilter, epoch, connection.summary?.revision]);
+  }, [online, page, filter, dateFilter, hitsFilter, epoch, connection.summary?.revision]);
   useEffect(() => {
     const controller = new AbortController();
     if (online)
@@ -899,7 +901,7 @@ export function Bets({ connection }: { connection: Connection }) {
     setComparisonOpen(false);
     setDuplicating(false);
     setConfirmingDelete(false);
-  }, [page, filter, dateFilter]);
+  }, [page, filter, dateFilter, hitsFilter]);
   const last = Math.max(0, Math.ceil((data?.total ?? 0) / 30) - 1);
   const selectedBets = data?.rows.filter((bet) => selected.includes(bet.id)) ?? [];
   const uniqueSelectedGames = Array.from(
@@ -1041,7 +1043,7 @@ export function Bets({ connection }: { connection: Connection }) {
       if (data.total > data.rows.length) {
         try {
           const all = await request<{ rows: Bet[] }>(
-            `/bets?export=true${filter ? `&contest=${filter}` : ''}${dateFilter ? `&draw_date=${dateFilter}` : ''}`,
+            `/bets?export=true${filter ? `&contest=${filter}` : ''}${dateFilter ? `&draw_date=${dateFilter}` : ''}${hitsFilter ? `&hits=${encodeURIComponent(hitsFilter)}` : ''}`,
             { signal: AbortSignal.timeout(15000) }
           );
           if (all.rows?.length) rows = all.rows;
@@ -1111,6 +1113,7 @@ export function Bets({ connection }: { connection: Connection }) {
           setPage(0);
           setFilter(contest);
           setDateFilter(dateInput);
+          setHitsFilter(hitsInput);
           setEpoch((n) => n + 1);
         }}
       >
@@ -1140,8 +1143,56 @@ export function Bets({ connection }: { connection: Connection }) {
             ))}
           </select>
         </label>
-        <button className="button button-secondary" disabled={!online}>
+        <label className="filter-field">
+          Acertos
+          <select
+            value={hitsInput}
+            disabled={!online}
+            onChange={(e) => setHitsInput(e.target.value)}
+          >
+            <option value="">Todos</option>
+            <option value="winning">Premiadas (11 a 15)</option>
+            <option value="pending">Aguardando Resultado</option>
+            {[15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5].map((value) => (
+              <option key={value} value={String(value)}>
+                {value} acertos
+              </option>
+            ))}
+          </select>
+        </label>
+        <button className="button button-primary" disabled={!online}>
           Buscar Apostas
+        </button>
+        <button
+          type="button"
+          className="button button-secondary"
+          disabled={
+            !online ||
+            (!contest &&
+              !dateInput &&
+              !hitsInput &&
+              !filter &&
+              !dateFilter &&
+              !hitsFilter &&
+              !selected.length)
+          }
+          onClick={() => {
+            setContest('');
+            setDateInput('');
+            setHitsInput('');
+            setFilter('');
+            setDateFilter('');
+            setHitsFilter('');
+            setPage(0);
+            setSelected([]);
+            setComparisonOpen(false);
+            setDuplicating(false);
+            setConfirmingDelete(false);
+            setDuplicateNotice('');
+            setEpoch((n) => n + 1);
+          }}
+        >
+          Limpar Seleção
         </button>
       </form>
       {error && (
@@ -1463,8 +1514,9 @@ export function Bets({ connection }: { connection: Connection }) {
           )}
           {!data.total ? (
             <p className="generation-body">
-              Nenhuma aposta registrada{filter || dateFilter ? ' para os filtros selecionados' : ''}
-              . Gere os jogos, selecione os que apostou e confirme o registro em Gerar Jogos.
+              Nenhuma aposta registrada
+              {filter || dateFilter || hitsFilter ? ' para os filtros selecionados' : ''}. Gere os
+              jogos, selecione os que apostou e confirme o registro em Gerar Jogos.
             </p>
           ) : (
             <>

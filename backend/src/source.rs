@@ -22,6 +22,8 @@ pub struct Caixa {
 #[derive(Deserialize)]
 struct RateioItem {
     faixa: u8,
+    #[serde(default, rename = "numeroDeGanhadores")]
+    winners: i64,
     #[serde(rename = "valorPremio")]
     valor_premio: f64,
 }
@@ -208,19 +210,29 @@ fn decode(bytes: &[u8]) -> Result<Draw, String> {
         .map(crate::domain::parse_date)
         .transpose()?;
     for item in payload.rateio {
-        if !item.valor_premio.is_finite() || item.valor_premio <= 0.0 {
+        if !(1..=5).contains(&item.faixa) {
             continue;
         }
-        let cents = (item.valor_premio * 100.0).round() as i64;
-        if cents <= 0 {
-            continue;
-        }
-        match item.faixa {
-            1 => draw.prize_15_cents = Some(cents),
-            2 => draw.prize_14_cents = Some(cents),
-            _ => {}
+        let hits = 16 - item.faixa;
+        let cents = if item.valor_premio.is_finite() && item.valor_premio > 0.0 {
+            (item.valor_premio * 100.0).round() as i64
+        } else {
+            0
+        };
+        draw.prize_tiers.push(crate::domain::PrizeTier {
+            hits,
+            winners: item.winners.max(0),
+            prize_cents: cents.max(0),
+        });
+        if cents > 0 {
+            match item.faixa {
+                1 => draw.prize_15_cents = Some(cents),
+                2 => draw.prize_14_cents = Some(cents),
+                _ => {}
+            }
         }
     }
+    draw.prize_tiers.sort_by_key(|a| std::cmp::Reverse(a.hits));
     Ok(draw)
 }
 
@@ -237,11 +249,16 @@ mod tests {
         );
         assert!(decode(br#"{"numero":1,"listaDezenas":["01"]}"#).is_err());
         let with_rateio = decode(
-            br#"{"numero":3835,"dataApuracao":"22/11/2026","listaDezenas":["01","02","03","04","05","06","07","08","09","10","11","12","13","14","15"],"listaRateioPremio":[{"faixa":1,"valorPremio":969054.85},{"faixa":2,"valorPremio":2161.58},{"faixa":3,"valorPremio":35.0}]}"#,
+            br#"{"numero":3835,"dataApuracao":"22/11/2026","listaDezenas":["01","02","03","04","05","06","07","08","09","10","11","12","13","14","15"],"listaRateioPremio":[{"faixa":1,"numeroDeGanhadores":2,"valorPremio":969054.85},{"faixa":2,"numeroDeGanhadores":188,"valorPremio":2161.58},{"faixa":3,"numeroDeGanhadores":7322,"valorPremio":35.0}]}"#,
         )
         .unwrap();
         assert_eq!(with_rateio.prize_15_cents, Some(96_905_485));
         assert_eq!(with_rateio.prize_14_cents, Some(216_158));
+        assert_eq!(with_rateio.prize_tiers.len(), 3);
+        assert_eq!(with_rateio.prize_tiers[0].hits, 15);
+        assert_eq!(with_rateio.prize_tiers[0].winners, 2);
+        assert_eq!(with_rateio.prize_tiers[1].hits, 14);
+        assert_eq!(with_rateio.prize_tiers[1].winners, 188);
         let accumulated = decode(
             br#"{"numero":3832,"dataApuracao":"17/11/2026","listaDezenas":["01","02","03","04","05","06","07","08","09","10","11","12","13","14","15"],"listaRateioPremio":[{"faixa":1,"valorPremio":0.0},{"faixa":2,"valorPremio":1896.35}]}"#,
         )

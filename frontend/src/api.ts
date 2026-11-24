@@ -16,10 +16,18 @@ export interface Connection {
   checkedAt?: Date;
   summary?: Summary;
 }
+export interface PrizeTier {
+  hits: number;
+  winners: number;
+  prize_cents: number;
+}
 export interface Draw {
   draw_date?: string | null;
   contest: number;
   numbers: number[];
+  prize_15_cents?: number | null;
+  prize_14_cents?: number | null;
+  prize_tiers?: PrizeTier[];
 }
 export interface WindowInfo {
   mode: string;

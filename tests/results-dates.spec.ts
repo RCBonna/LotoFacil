@@ -7,6 +7,17 @@ for (const n of [10, 11])
       contest: i + 2,
       draw_date: '2026-10-28',
       numbers: Array.from({ length: 15 }, (_, j) => j + 1),
+      ...(i === 0
+        ? {
+            prize_tiers: [
+              { hits: 15, winners: 0, prize_cents: 0 },
+              { hits: 14, winners: 218, prize_cents: 196292 },
+              { hits: 13, winners: 8957, prize_cents: 3500 },
+              { hits: 12, winners: 101926, prize_cents: 1400 },
+              { hits: 11, winners: 507002, prize_cents: 700 },
+            ],
+          }
+        : {}),
     }));
     const summary = {
       total: 1,
@@ -75,6 +86,14 @@ for (const n of [10, 11])
       const region = page.getByRole('region', { name: 'Concursos novos para conferência' });
       await expect(region.locator('tbody tr')).toHaveCount(n);
       await expect(region.getByRole('cell', { name: '28/10/2026', exact: true })).toHaveCount(n);
+      await expect(page.locator('.import-prize-card')).toContainText('15 acertos');
+      await expect(page.locator('.import-prize-card')).toContainText('Não houve acertador');
+      await expect(page.locator('.import-prize-card')).toContainText(
+        '218 apostas ganhadoras, 1.962,92'
+      );
+      await expect(page.locator('.import-prize-card')).toContainText(
+        '507.002 apostas ganhadoras, 7,00'
+      );
     } else
       await expect(page.getByRole('heading', { name: 'Concursos Antes da Inclusão' })).toHaveCount(
         0
@@ -139,11 +158,24 @@ test('oculta Revisar Importação quando não há novos resultados para revisar'
               }
             : p === '/api/tasks/current'
               ? null
-              : p === '/api/imports/update'
-                ? emptyJob
-                : p.endsWith('/cancel')
-                  ? ((cancelled = true), { ...emptyJob, state: 'cancelled' })
-                  : emptyJob;
+              : p === '/api/results/1/prizes'
+                ? {
+                    contest: 1,
+                    draw_date: '2026-11-19',
+                    numbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+                    prize_tiers: [
+                      { hits: 15, winners: 2, prize_cents: 96905485 },
+                      { hits: 14, winners: 188, prize_cents: 216158 },
+                      { hits: 13, winners: 7322, prize_cents: 3500 },
+                      { hits: 12, winners: 95850, prize_cents: 1400 },
+                      { hits: 11, winners: 541422, prize_cents: 700 },
+                    ],
+                  }
+                : p === '/api/imports/update'
+                  ? emptyJob
+                  : p.endsWith('/cancel')
+                    ? ((cancelled = true), { ...emptyJob, state: 'cancelled' })
+                    : emptyJob;
     return route.fulfill({ json: body });
   });
   await page.goto('/');
@@ -156,4 +188,10 @@ test('oculta Revisar Importação quando não há novos resultados para revisar'
     page.getByRole('button', { name: 'Atualizar Resultados', exact: true })
   ).toBeEnabled();
   expect(cancelled).toBe(true);
+  await page.locator('.results-table tbody tr').first().click();
+  await expect(page.getByRole('heading', { name: 'Premiação · Concurso 1' })).toBeVisible();
+  await page.getByRole('button', { name: 'Buscar e Salvar da Caixa', exact: true }).click();
+  await expect(page.locator('.board-prizes')).toContainText('969.054,85');
+  await expect(page.locator('.board-prizes')).toContainText('2 apostas ganhadoras');
+  await expect(page.locator('.board-prizes')).toContainText('Salvo no banco local.');
 });

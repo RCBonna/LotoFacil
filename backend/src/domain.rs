@@ -2,6 +2,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrizeTier {
+    pub hits: u8,
+    pub winners: i64,
+    pub prize_cents: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Draw {
     pub contest: i64,
     #[serde(default)]
@@ -11,6 +18,8 @@ pub struct Draw {
     pub prize_15_cents: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prize_14_cents: Option<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prize_tiers: Vec<PrizeTier>,
 }
 
 impl Draw {
@@ -32,6 +41,7 @@ impl Draw {
             numbers: numbers.try_into().expect("15 dezenas validadas"),
             prize_15_cents: None,
             prize_14_cents: None,
+            prize_tiers: vec![],
         })
     }
 }

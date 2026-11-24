@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
+  Check,
   ChevronLeft,
   ChevronsLeft,
   ChevronsRight,
@@ -43,6 +44,8 @@ const importDate = (value?: string | null) =>
       })
     : 'Nenhuma importação confirmada';
 const number = (value: number) => value.toLocaleString('pt-BR');
+const money = (cents: number) =>
+  (cents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function Results({
   connection,
@@ -61,6 +64,8 @@ export function Results({
   const [contest, setContest] = useState<number | undefined>();
   const [page, setPage] = useState(0);
   const [selectedDraw, setSelectedDraw] = useState<Draw | null>(null);
+  const [fetchingPrizes, setFetchingPrizes] = useState(false);
+  const [prizeError, setPrizeError] = useState('');
   const [backingUp, setBackingUp] = useState(false);
   const [backupNotice, setBackupNotice] = useState('');
   const [importNotice, setImportNotice] = useState('');
@@ -193,8 +198,35 @@ export function Results({
   function selectDraw(draw: Draw) {
     if (loading) return;
     setSelectedDraw(draw);
+    setPrizeError('');
     if (window.matchMedia('(max-width: 1100px)').matches) {
       requestAnimationFrame(() => board.current?.scrollIntoView({ block: 'start' }));
+    }
+  }
+
+  async function loadContestPrizes(contestNumber: number) {
+    setFetchingPrizes(true);
+    setPrizeError('');
+    try {
+      const updated = await request<Draw>(`/results/${contestNumber}/prizes`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(15000),
+      });
+      if (mounted.current) {
+        setSelectedDraw(updated);
+        setRows((previous) => ({
+          ...previous,
+          rows: previous.rows.map((item) => (item.contest === updated.contest ? updated : item)),
+        }));
+      }
+    } catch (cause) {
+      if (mounted.current) {
+        setPrizeError(
+          cause instanceof Error ? cause.message : 'Falha ao buscar a premiação na Caixa.'
+        );
+      }
+    } finally {
+      if (mounted.current) setFetchingPrizes(false);
     }
   }
 
@@ -467,6 +499,29 @@ export function Results({
                           </tbody>
                         </table>
                       </div>
+                      {job.report.preview_draws.some((draw) => draw.prize_tiers?.length) && (
+                        <div className="import-prizes" aria-label="Premiação oficial dos concursos">
+                          {job.report.preview_draws
+                            .filter((draw) => draw.prize_tiers?.length)
+                            .map((draw) => (
+                              <div className="import-prize-card" key={`prizes-${draw.contest}`}>
+                                <h4>Premiação · Concurso {draw.contest}</h4>
+                                <dl className="import-prize-list">
+                                  {draw.prize_tiers!.map((tier) => (
+                                    <div key={tier.hits}>
+                                      <dt>{tier.hits} acertos</dt>
+                                      <dd>
+                                        {tier.winners === 0
+                                          ? 'Não houve acertador'
+                                          : `${number(tier.winners)} ${tier.winners === 1 ? 'aposta ganhadora' : 'apostas ganhadoras'}, ${money(tier.prize_cents)}`}
+                                      </dd>
+                                    </div>
+                                  ))}
+                                </dl>
+                              </div>
+                            ))}
+                        </div>
+                      )}
                     </section>
                   )}
                 {job.report.issues.length > 0 && (
@@ -715,7 +770,7 @@ export function Results({
             <p>
               {summary?.missing
                 ? `${number(summary.missing)} concursos ausentes até o último registro local. Use Atualizar Resultados para preencher as lacunas.`
-                : 'Os arquivos originais são preservados. A tabela guarda concurso, data do sorteio e 15 dezenas; não guarda premiação.'}
+                : 'Os arquivos originais são preservados. A base local guarda concurso, data do sorteio, 15 dezenas e premiação oficial.'}
             </p>
           </div>
         </section>
@@ -749,11 +804,11 @@ export function Results({
               ))}
             </div>
           </LotterySlip>
-          <span className="board-caption" role="status">
-            {selectedDraw
-              ? `Concurso ${selectedDraw.contest} · 15 dezenas marcadas`
-              : 'Nenhum concurso selecionado'}
-          </span>
+          {!selectedDraw && (
+            <span className="board-caption" role="status">
+              Nenhum concurso selecionado
+            </span>
+          )}
           {selectedDraw && (
             <button
               type="button"
@@ -763,13 +818,65 @@ export function Results({
               Limpar Volante
             </button>
           )}
-          <div className="board-explanation">
-            <h3>Dados Antes dos Indicadores</h3>
-            <p>
-              O histórico validado será a base das análises, combinações e simulações nas próximas
-              etapas.
-            </p>
-          </div>
+          {selectedDraw ? (
+            <div
+              className="board-prizes"
+              aria-label={`Premiação do concurso ${selectedDraw.contest}`}
+            >
+              <h3>Premiação · Concurso {selectedDraw.contest}</h3>
+              {selectedDraw.prize_tiers?.length ? (
+                <>
+                  <dl className="board-prize-list">
+                    {selectedDraw.prize_tiers.map((tier) => (
+                      <div key={tier.hits}>
+                        <div className="board-prize-row">
+                          <dt>{tier.hits} acertos</dt>
+                          <dd className={tier.winners === 0 ? 'is-muted' : ''}>
+                            {tier.winners === 0 ? 'Acumulou' : money(tier.prize_cents)}
+                          </dd>
+                        </div>
+                        <span className="board-prize-winners">
+                          {tier.winners === 0
+                            ? 'Não houve acertador'
+                            : `${number(tier.winners)} ${tier.winners === 1 ? 'aposta ganhadora' : 'apostas ganhadoras'}`}
+                        </span>
+                      </div>
+                    ))}
+                  </dl>
+                  <small className="board-prize-source">
+                    <Check size={14} strokeWidth={2.5} aria-hidden="true" />
+                    <span>Salvo no banco local.</span>
+                  </small>
+                </>
+              ) : (
+                <>
+                  <p>Premiação ainda não gravada no banco local para este concurso.</p>
+                  <button
+                    type="button"
+                    className="button button-primary board-prize-action"
+                    disabled={!online || fetchingPrizes}
+                    onClick={() => void loadContestPrizes(selectedDraw.contest)}
+                  >
+                    <ArrowDownToLine size={15} aria-hidden="true" />
+                    {fetchingPrizes ? 'Consultando Caixa…' : 'Buscar e Salvar da Caixa'}
+                  </button>
+                  {prizeError && (
+                    <p className="board-prize-error" role="alert">
+                      {prizeError}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          ) : (
+            <div className="board-explanation">
+              <h3>Premiação e Volante</h3>
+              <p>
+                Clique em qualquer concurso da tabela para ver as 15 dezenas marcadas e a premiação
+                oficial gravada localmente.
+              </p>
+            </div>
+          )}
         </aside>
       </div>
       <section className="data-section" aria-labelledby="data-heading">

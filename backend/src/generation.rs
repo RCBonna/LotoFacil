@@ -974,6 +974,7 @@ fn evaluate(numbers: [u8; 15], p: &Preview) -> Game {
         numbers,
         prize_15_cents: None,
         prize_14_cents: None,
+        prize_tiers: vec![],
     };
     let indicators = analytics::indicators(&draw, p.reference.as_ref());
     let count = |key: &str| {

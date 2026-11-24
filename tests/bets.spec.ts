@@ -107,7 +107,13 @@ for (const width of [390, 768, 1440]) {
           ],
         };
         const drawDate = new URL(route.request().url()).searchParams.get('draw_date');
+        const hitsParam = new URL(route.request().url()).searchParams.get('hits');
         if (drawDate) payload.rows = payload.rows.filter((row) => row.draw_date === drawDate);
+        if (hitsParam === 'pending') payload.rows = payload.rows.filter((row) => row.hits === null);
+        else if (hitsParam === 'winning')
+          payload.rows = payload.rows.filter((row) => (row.hits ?? 0) >= 11);
+        else if (hitsParam)
+          payload.rows = payload.rows.filter((row) => row.hits === Number(hitsParam));
         payload.total = payload.rows.length;
         await route.fulfill({ json: payload });
       }
@@ -283,5 +289,15 @@ for (const width of [390, 768, 1440]) {
     await expect(
       page.getByRole('combobox', { name: 'Data Prevista', exact: true }).locator('option')
     ).toHaveCount(3);
+    await page.getByRole('combobox', { name: 'Acertos', exact: true }).selectOption('11');
+    await page.getByRole('button', { name: 'Buscar Apostas', exact: true }).click();
+    await expect(page.getByRole('cell', { name: '11 acertos', exact: true })).toBeVisible();
+    await expect(page.getByRole('cell', { name: '10 acertos', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Limpar Seleção', exact: true }).click();
+    await expect(page.getByRole('combobox', { name: 'Acertos', exact: true })).toHaveValue('');
+    await expect(page.getByRole('combobox', { name: 'Data Prevista', exact: true })).toHaveValue(
+      ''
+    );
+    await expect(page.getByRole('cell', { name: '10 acertos', exact: true })).toBeVisible();
   });
 }

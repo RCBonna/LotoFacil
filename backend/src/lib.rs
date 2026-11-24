@@ -121,6 +121,56 @@ async fn results(
     ))
 }
 
+async fn fetch_result_prizes(
+    State(jobs): State<Jobs>,
+    Path(contest): Path<i64>,
+) -> ApiResult<domain::Draw> {
+    if !(1..=1_000_000).contains(&contest) {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_CONTEST",
+            "Informe um concurso válido.",
+        ));
+    }
+    let existing = jobs
+        .storage
+        .get_contest(contest)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(|| {
+            error(
+                StatusCode::NOT_FOUND,
+                "CONTEST_NOT_FOUND",
+                "Concurso não encontrado na base local.",
+            )
+        })?;
+    if !existing.prize_tiers.is_empty() {
+        return Ok(Json(existing));
+    }
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let caixa = source::Caixa::new().map_err(|_| {
+        error(
+            StatusCode::BAD_GATEWAY,
+            "CAIXA_UNAVAILABLE",
+            "Não foi possível preparar a consulta à Caixa.",
+        )
+    })?;
+    let base = caixa
+        .base(&cancel)
+        .await
+        .map_err(|m| error(StatusCode::BAD_GATEWAY, "CAIXA_UNAVAILABLE", m))?;
+    let fetched = caixa
+        .contest(&base, Some(contest), &cancel)
+        .await
+        .map_err(|m| error(StatusCode::BAD_GATEWAY, "CAIXA_UNAVAILABLE", m))?;
+    let updated = jobs
+        .storage
+        .save_prize_tiers(&fetched)
+        .await
+        .map_err(|m| error(StatusCode::CONFLICT, "PRIZE_SAVE_FAILED", m))?;
+    Ok(Json(updated))
+}
+
 async fn file(State(jobs): State<Jobs>, bytes: Bytes) -> ApiResult<jobs::Job> {
     if bytes.is_empty() {
         return Err(error(
@@ -205,6 +255,7 @@ pub fn app(frontend: PathBuf, jobs: Jobs) -> Router {
         )
         .route("/status", get(status))
         .route("/results", get(results))
+        .route("/results/{contest}/prizes", post(fetch_result_prizes))
         .route("/analytics", get(analytics))
         .merge(combinations)
         .merge(generation)
