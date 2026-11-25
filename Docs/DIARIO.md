@@ -677,3 +677,25 @@
 - **Documentação e Testes:** Atualizados `Docs/MANUAL-DO-USUARIO.md` e `tests/results-dates.spec.ts`. `npm run audit:deliver` aprovado e serviço local ativo em `http://127.0.0.1:4780` na **Versão: 2026.11.24 07:49**. Sem commit/push.
 - **Ajuste visual (24/11/2026 18:30, `/impeccable`):** Destacado o botão **Buscar e Salvar da Caixa** no painel **Premiação · Concurso N** (`frontend/src/Results.tsx`, `frontend/src/results.css`), passando para estilo primário azul em largura total (`.button-primary.board-prize-action`) com ícone `ArrowDownToLine`, diferenciando claramente a ação principal do botão secundário **Limpar Volante**. Sem commit/push.
 - **Ajuste visual (24/11/2026 18:48):** Removida a legenda redundante `"Concurso N · 15 dezenas marcadas"` abaixo de **O Volante** quando há concurso selecionado (mantendo apenas o cabeçalho acima) e destacado `"Salvo no banco local."` em azul (`--color-link`) com ícone de confirmação `Check` (SVG) no início (`frontend/src/Results.tsx`, `frontend/src/results.css`). Sem commit/push.
+
+### Histórico das Dezenas entre Concursos em Minhas Apostas (25/11/2026)
+
+- **Backend (`backend/src/bets.rs`):**
+  - Criado o endpoint `POST /api/bets/history` recebendo os IDs selecionados, deduplicando por `mask` (mesmo conjunto exato de dezenas) e consultando todas as apostas históricas daquelas dezenas no SQLite (com `results` para data do sorteio e rateio de 14/15 acertos).
+  - Retorna os grupos ordenados por mais vezes jogadas, melhor acerto e premiadas, com resumo por conjunto (`times_played`, `best_hits`, `winning_count`, `paid_cents`, `gain_cents`) e lista de concursos (`contest`, `draw_date`, `actual_date`, `hits`, `price_cents`, `gain_cents`, `selected`).
+- **Interface (`frontend/src/Bets.tsx`, `frontend/src/analytics.css`, `/impeccable`):**
+  - Adicionado o botão **Histórico das Dezenas (N)** no cabeçalho de **Apostas Registradas**, habilitado para 1 ou mais apostas selecionadas (inclusive de concursos diferentes ou pendentes).
+  - Criado modal nativo `<dialog>` com cabeçalho e rodapé fixos, filtro **Somente repetidos (2+)**, exibição única das dezenas por conjunto, resumo financeiro/acertos, tabela compacta de concursos e seleção em lote com **Repetir Selecionados** integrado ao painel de duplicação.
+- **Documentação e Testes:** Atualizados `Docs/MANUAL-DO-USUARIO.md` e `tests/bets.spec.ts` (390, 768 e 1440 px). Sem commit/push.
+- **Ajuste visual (25/11/2026 18:04):** Alterado o botão **Comparar Apostas** na barra de **Apostas Registradas** de `button-primary` para `button-secondary` (`frontend/src/Bets.tsx`), uniformizando os botões de ação da tabela e mantendo o destaque primário azul apenas em **Buscar Apostas**. Sem commit/push.
+- **Correção de layout no modal (25/11/2026 18:16):** Adicionados `flex-shrink: 0` em `.bet-history-group` e `min-height: 0` em `.bet-history-body` (`frontend/src/analytics.css`), corrigindo o encolhimento/recorte vertical das métricas e da tabela de concursos quando há múltiplos conjuntos no modal **Histórico das Dezenas**. Sem commit/push.
+- **Ajuste de cabeçalho e espaçamento (25/11/2026 18:29):** Substituído o texto `"Selecionar"` no cabeçalho da tabela de **Minhas Apostas** pelo ícone SVG `CheckSquare` (com rótulo acessível `sr-only` e `title`) e reduzida a largura/espaçamento entre a coluna de seleção (`36px`) e **Dezenas Jogadas** (`frontend/src/Bets.tsx`, `frontend/src/analytics.css`). Sem commit/push.
+- **Ordenação crescente das dezenas por concurso (25/11/2026 18:36):** Em `GET /api/bets` (`backend/src/bets.rs`), a ordenação dentro de cada concurso (`b.contest DESC`) passou a organizar os volantes em ordem crescente pelas dezenas jogadas (`group_concat(printf('%02d', value), '-')` via `json_each(b.numbers)`), tanto na listagem paginada quanto na exportação CSV. Sem commit/push.
+
+### Botão Palpite IA em Criar Jogo Manualmente (25/11/2026 18:56)
+
+- **Backend (`backend/src/generation.rs`):**
+  - Criado o endpoint `POST /api/generation/palpite` que avalia a janela recente (30 concursos) combinada ao histórico completo (pares, primos, moldura, Fibonacci, repetidas, soma e classes Q/N/F), sorteia aleatoriamente (com semente UUID) um jogo inédito de 15 dezenas dentro dessas faixas (evitando repetir jogos já sorteados no histórico ou já adicionados à lista) e devolve as 15 dezenas com resumo descritivo dos indicadores.
+- **Interface (`frontend/src/Bets.tsx`, `frontend/src/analytics.css`):**
+  - Adicionado o botão **Palpite IA** (primário com ícone `Sparkles`) na barra de ações de **Criar Jogo Manualmente**, preenchendo o volante interativo e o espelho em tempo real, permitindo edição livre das dezenas antes de clicar em **+ Adicionar Outro Jogo**.
+- **Documentação e Testes:** Atualizados `Docs/MANUAL-DO-USUARIO.md` e `tests/bets.spec.ts`. Sem commit/push.

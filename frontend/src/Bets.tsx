@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { CheckSquare, Sparkles, X } from 'lucide-react';
 import { request } from './api';
 import type { Connection } from './api';
 import { LotterySlip } from './LotterySlip';
@@ -44,6 +45,34 @@ interface BetPricesResponse {
   today: string;
   current: BetPriceItem[];
   schedules: Array<{ effective_from: string; prices: BetPriceItem[] }>;
+}
+interface BetHistoryEntry {
+  id: string;
+  contest: number;
+  draw_date: string;
+  actual_date: string | null;
+  hits: number | null;
+  price_cents: number;
+  gain_cents: number;
+  selected: boolean;
+}
+interface BetHistoryGroup {
+  key: string;
+  numbers: number[];
+  times_played: number;
+  checked_count: number;
+  pending_count: number;
+  best_hits: number | null;
+  winning_count: number;
+  paid_cents: number;
+  gain_cents: number;
+  entries: BetHistoryEntry[];
+}
+interface BetHistoryResponse {
+  unique_sets: number;
+  repeated_sets: number;
+  total_entries: number;
+  groups: BetHistoryGroup[];
 }
 
 const primes = new Set([2, 3, 5, 7, 11, 13, 17, 19, 23]);
@@ -851,8 +880,20 @@ export function Bets({ connection }: { connection: Connection }) {
   const [pricesData, setPricesData] = useState<BetPricesResponse | null>(null);
   const [draftNumbers, setDraftNumbers] = useState<number[]>([]);
   const [draftGames, setDraftGames] = useState<number[][]>([]);
+  const [palpiteBusy, setPalpiteBusy] = useState(false);
+  const [palpiteNote, setPalpiteNote] = useState('');
+  const [palpiteError, setPalpiteError] = useState('');
   const [duplicating, setDuplicating] = useState(false);
+  const [duplicateOverrideGames, setDuplicateOverrideGames] = useState<number[][] | null>(null);
   const [duplicateNotice, setDuplicateNotice] = useState('');
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const [historyData, setHistoryData] = useState<BetHistoryResponse | null>(null);
+  const [historyOnlyRepeated, setHistoryOnlyRepeated] = useState(false);
+  const [historyMarkedKeys, setHistoryMarkedKeys] = useState<string[]>([]);
+  const historyDialogRef = useRef<HTMLDialogElement>(null);
+  const duplicatePanelRef = useRef<HTMLDivElement>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -900,13 +941,24 @@ export function Bets({ connection }: { connection: Connection }) {
     setSelected([]);
     setComparisonOpen(false);
     setDuplicating(false);
+    setDuplicateOverrideGames(null);
     setConfirmingDelete(false);
   }, [page, filter, dateFilter, hitsFilter]);
+  useEffect(() => {
+    const dialog = historyDialogRef.current;
+    if (!dialog) return;
+    if (historyOpen && !dialog.open) {
+      dialog.showModal();
+    } else if (!historyOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [historyOpen]);
   const last = Math.max(0, Math.ceil((data?.total ?? 0) / 30) - 1);
   const selectedBets = data?.rows.filter((bet) => selected.includes(bet.id)) ?? [];
   const uniqueSelectedGames = Array.from(
     new Map(selectedBets.map((bet) => [bet.numbers.join('-'), bet.numbers])).values()
   );
+  const gamesToDuplicate = duplicateOverrideGames ?? uniqueSelectedGames;
   const selectedContests = Array.from(new Set(selectedBets.map((bet) => bet.contest)));
   const selectedContest = selectedContests.length === 1 ? selectedContests[0] : null;
   const allChecked =
@@ -972,6 +1024,28 @@ export function Bets({ connection }: { connection: Connection }) {
       previous.some((game) => game.join('-') === key) ? previous : [...previous, draftNumbers]
     );
     setDraftNumbers([]);
+    setPalpiteNote('');
+    setPalpiteError('');
+  }
+
+  async function generatePalpiteIa() {
+    setPalpiteBusy(true);
+    setPalpiteError('');
+    try {
+      const exclude_games = [...draftGames, ...(draftNumbers.length === 15 ? [draftNumbers] : [])];
+      const result = await request<{ numbers: number[]; summary: string }>('/generation/palpite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ exclude_games }),
+        signal: AbortSignal.timeout(10000),
+      });
+      setDraftNumbers([...result.numbers].sort((a, b) => a - b));
+      setPalpiteNote(result.summary);
+    } catch (e) {
+      setPalpiteError(e instanceof Error ? e.message : 'Falha ao gerar o Palpite IA.');
+    } finally {
+      setPalpiteBusy(false);
+    }
   }
 
   function removeDraftGame(index: number) {
@@ -986,6 +1060,56 @@ export function Bets({ connection }: { connection: Connection }) {
       ].map((game) => [game.join('-'), game])
     ).values()
   );
+
+  async function openNumbersHistory() {
+    if (!selected.length) return;
+    setConfirmingDelete(false);
+    setHistoryOpen(true);
+    setHistoryLoading(true);
+    setHistoryError('');
+    setHistoryData(null);
+    setHistoryOnlyRepeated(false);
+    setHistoryMarkedKeys([]);
+    try {
+      const response = await request<BetHistoryResponse>('/bets/history', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: selected }),
+        signal: AbortSignal.timeout(10000),
+      });
+      setHistoryData(response);
+    } catch (e) {
+      setHistoryError(
+        e instanceof Error ? e.message : 'Falha ao consultar o histórico das dezenas.'
+      );
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
+
+  const visibleHistoryGroups =
+    historyData?.groups.filter((g) => !historyOnlyRepeated || g.times_played >= 2) ?? [];
+  const markedHistoryGames =
+    historyData?.groups.filter((g) => historyMarkedKeys.includes(g.key)).map((g) => g.numbers) ??
+    [];
+
+  function repeatFromHistory() {
+    if (!markedHistoryGames.length) return;
+    setHistoryOpen(false);
+    setComparisonOpen(false);
+    setCreating(false);
+    setPricingOpen(false);
+    setConfirmingDelete(false);
+    setDuplicateNotice('');
+    setDuplicateOverrideGames(markedHistoryGames);
+    setDuplicating(true);
+    window.requestAnimationFrame(() => {
+      duplicatePanelRef.current?.scrollIntoView({
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+        block: 'start',
+      });
+    });
+  }
 
   async function removeSelectedBets() {
     if (!selected.length) return;
@@ -1253,7 +1377,8 @@ export function Bets({ connection }: { connection: Connection }) {
                 {exporting ? 'Exportando…' : 'Exportar CSV'}
               </button>
               <button
-                className="button button-primary button-compact"
+                type="button"
+                className="button button-secondary button-compact"
                 disabled={!comparableBets.length}
                 onClick={() => {
                   setConfirmingDelete(false);
@@ -1269,6 +1394,14 @@ export function Bets({ connection }: { connection: Connection }) {
               <button
                 type="button"
                 className="button button-secondary button-compact"
+                disabled={!selected.length || deleting}
+                onClick={() => void openNumbersHistory()}
+              >
+                Histórico das Dezenas{selected.length ? ` (${selected.length})` : ''}
+              </button>
+              <button
+                type="button"
+                className="button button-secondary button-compact"
                 aria-expanded={duplicating}
                 disabled={!selected.length || deleting}
                 onClick={() => {
@@ -1277,6 +1410,7 @@ export function Bets({ connection }: { connection: Connection }) {
                   setCreating(false);
                   setPricingOpen(false);
                   setDuplicateNotice('');
+                  setDuplicateOverrideGames(null);
                   setDuplicating((open) => !open);
                 }}
               >
@@ -1379,21 +1513,44 @@ export function Bets({ connection }: { connection: Connection }) {
                   <div className="bet-create-actions">
                     <button
                       type="button"
+                      className="button button-primary button-compact"
+                      disabled={!online || palpiteBusy}
+                      onClick={() => void generatePalpiteIa()}
+                    >
+                      <Sparkles size={15} aria-hidden="true" />
+                      {palpiteBusy ? 'Gerando Palpite…' : 'Palpite IA'}
+                    </button>
+                    <button
+                      type="button"
                       className="button button-secondary button-compact"
-                      disabled={draftNumbers.length === 0}
-                      onClick={() => setDraftNumbers([])}
+                      disabled={draftNumbers.length === 0 || palpiteBusy}
+                      onClick={() => {
+                        setDraftNumbers([]);
+                        setPalpiteNote('');
+                        setPalpiteError('');
+                      }}
                     >
                       Limpar
                     </button>
                     <button
                       type="button"
                       className="button button-secondary button-compact"
-                      disabled={draftNumbers.length < 15 || draftNumbers.length > 20}
+                      disabled={draftNumbers.length < 15 || draftNumbers.length > 20 || palpiteBusy}
                       onClick={addDraftGame}
                     >
                       + Adicionar Outro Jogo
                     </button>
                   </div>
+                  {palpiteError && (
+                    <p className="bet-palpite-error" role="alert">
+                      {palpiteError}
+                    </p>
+                  )}
+                  {palpiteNote && (
+                    <p className="bet-palpite-note" role="status">
+                      {palpiteNote}
+                    </p>
+                  )}
                 </div>
                 <section className="comparison-slip" aria-label="Espelho do volante">
                   <h3>Espelho do Volante · Conferência</h3>
@@ -1491,18 +1648,22 @@ export function Bets({ connection }: { connection: Connection }) {
               }}
             />
           )}
-          {duplicating && uniqueSelectedGames.length > 0 && (
-            <div className="bet-duplicate-panel">
+          {duplicating && gamesToDuplicate.length > 0 && (
+            <div className="bet-duplicate-panel" ref={duplicatePanelRef}>
               <RegisterBets
-                key={uniqueSelectedGames.map((g) => g.join('-')).join('|')}
-                games={uniqueSelectedGames}
+                key={gamesToDuplicate.map((g) => g.join('-')).join('|')}
+                games={gamesToDuplicate}
                 online={online}
                 allowHistorical
                 title="Duplicar Apostas para Concurso"
-                description={`${uniqueSelectedGames.length} ${uniqueSelectedGames.length === 1 ? 'jogo selecionado' : 'jogos selecionados'} para registrar novamente.`}
-                onCancel={() => setDuplicating(false)}
+                description={`${gamesToDuplicate.length} ${gamesToDuplicate.length === 1 ? 'jogo selecionado' : 'jogos selecionados'} para registrar novamente.`}
+                onCancel={() => {
+                  setDuplicating(false);
+                  setDuplicateOverrideGames(null);
+                }}
                 onSaved={(result) => {
                   setDuplicating(false);
+                  setDuplicateOverrideGames(null);
                   setSelected([]);
                   setEpoch((n) => n + 1);
                   setDuplicateNotice(
@@ -1597,8 +1758,9 @@ export function Bets({ connection }: { connection: Connection }) {
                   </colgroup>
                   <thead>
                     <tr>
-                      <th scope="col" className="bet-select-column">
-                        Selecionar
+                      <th scope="col" className="bet-select-column" title="Selecionar apostas">
+                        <CheckSquare size={15} aria-hidden="true" />
+                        <span className="sr-only">Selecionar</span>
                       </th>
                       <th>Dezenas Jogadas</th>
                       <th>Concurso</th>
@@ -1826,6 +1988,250 @@ export function Bets({ connection }: { connection: Connection }) {
           )}
         </section>
       )}
+      <dialog
+        ref={historyDialogRef}
+        className="bet-history-dialog"
+        aria-labelledby="bet-history-title"
+        onCancel={(event) => {
+          event.preventDefault();
+          setHistoryOpen(false);
+        }}
+        onClick={(event) => {
+          if (event.target === historyDialogRef.current) {
+            setHistoryOpen(false);
+          }
+        }}
+      >
+        <div className="bet-history-shell">
+          <header className="bet-history-header">
+            <div>
+              <h2 id="bet-history-title">Histórico das Dezenas</h2>
+              <p>
+                Desempenho do mesmo conjunto de dezenas em todos os concursos apostados. Resultados
+                passados não alteram a probabilidade de sorteios futuros.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Fechar histórico das dezenas"
+              onClick={() => setHistoryOpen(false)}
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          </header>
+
+          {historyData && (
+            <div className="bet-history-toolbar">
+              <div className="bet-history-counts">
+                <span>
+                  <strong>{historyData.unique_sets}</strong>{' '}
+                  {historyData.unique_sets === 1 ? 'conjunto único' : 'conjuntos únicos'}
+                </span>
+                <span>
+                  <strong>{historyData.repeated_sets}</strong>{' '}
+                  {historyData.repeated_sets === 1
+                    ? 'repetido em 2+ concursos'
+                    : 'repetidos em 2+ concursos'}
+                </span>
+                <span>
+                  <strong>{historyData.total_entries}</strong>{' '}
+                  {historyData.total_entries === 1 ? 'aposta encontrada' : 'apostas encontradas'}
+                </span>
+              </div>
+              <div className="bet-history-controls">
+                <label className="bet-history-toggle">
+                  <input
+                    type="checkbox"
+                    checked={historyOnlyRepeated}
+                    onChange={(event) => setHistoryOnlyRepeated(event.target.checked)}
+                  />
+                  <span>Somente repetidos (2+)</span>
+                </label>
+                {visibleHistoryGroups.length > 0 && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => {
+                      const visibleKeys = visibleHistoryGroups.map((g) => g.key);
+                      const allMarked = visibleKeys.every((key) => historyMarkedKeys.includes(key));
+                      if (allMarked) {
+                        setHistoryMarkedKeys((prev) =>
+                          prev.filter((key) => !visibleKeys.includes(key))
+                        );
+                      } else {
+                        setHistoryMarkedKeys((prev) =>
+                          Array.from(new Set([...prev, ...visibleKeys]))
+                        );
+                      }
+                    }}
+                  >
+                    {visibleHistoryGroups.every((g) => historyMarkedKeys.includes(g.key))
+                      ? 'Desmarcar visíveis'
+                      : 'Marcar visíveis'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="bet-history-body">
+            {historyLoading && (
+              <p className="bet-history-feedback" role="status">
+                Consultando histórico das dezenas no SQLite…
+              </p>
+            )}
+            {historyError && (
+              <p className="bet-history-error" role="alert">
+                {historyError}
+              </p>
+            )}
+            {!historyLoading &&
+              !historyError &&
+              historyData &&
+              visibleHistoryGroups.length === 0 && (
+                <p className="bet-history-feedback" role="status">
+                  {historyOnlyRepeated
+                    ? 'Nenhum dos conjuntos selecionados foi jogado em 2 ou mais concursos.'
+                    : 'Nenhuma aposta encontrada para os jogos selecionados.'}
+                </p>
+              )}
+            {!historyLoading &&
+              !historyError &&
+              visibleHistoryGroups.map((group) => {
+                const isMarked = historyMarkedKeys.includes(group.key);
+                return (
+                  <section
+                    key={group.key}
+                    className={`bet-history-group${isMarked ? ' is-marked' : ''}`}
+                    aria-label={`Conjunto de ${group.numbers.length} dezenas jogado ${group.times_played} ${group.times_played === 1 ? 'vez' : 'vezes'}`}
+                  >
+                    <div className="bet-history-group-head">
+                      <label className="bet-history-check">
+                        <input
+                          type="checkbox"
+                          checked={isMarked}
+                          aria-label={`Marcar jogo ${group.numbers.map((n) => String(n).padStart(2, '0')).join(' ')} para repetir`}
+                          onChange={(event) => {
+                            const checked = event.target.checked;
+                            setHistoryMarkedKeys((prev) =>
+                              checked
+                                ? Array.from(new Set([...prev, group.key]))
+                                : prev.filter((k) => k !== group.key)
+                            );
+                          }}
+                        />
+                        <div className="bet-numbers bet-history-numbers">
+                          {group.numbers.map((n) => (
+                            <span key={n}>{String(n).padStart(2, '0')}</span>
+                          ))}
+                        </div>
+                      </label>
+                      <span
+                        className={`bet-history-badge${group.times_played >= 2 ? ' is-repeated' : ''}`}
+                      >
+                        {group.times_played >= 2
+                          ? `Jogado ${group.times_played} vezes`
+                          : 'Jogado 1 vez'}
+                      </span>
+                    </div>
+
+                    <dl className="bet-history-metrics">
+                      <div>
+                        <dt>Melhor acerto</dt>
+                        <dd
+                          className={
+                            group.best_hits !== null && group.best_hits >= 11 ? 'is-winning' : ''
+                          }
+                        >
+                          {group.best_hits === null ? 'Aguardando' : `${group.best_hits} acertos`}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Premiadas (11–15)</dt>
+                        <dd>{group.winning_count}</dd>
+                      </div>
+                      <div className="is-outflow">
+                        <dt>Total pago</dt>
+                        <dd>{formatBrl(group.paid_cents)}</dd>
+                      </div>
+                      <div className={group.gain_cents > 0 ? 'is-inflow' : ''}>
+                        <dt>Total ganho</dt>
+                        <dd>{formatBrl(group.gain_cents)}</dd>
+                      </div>
+                    </dl>
+
+                    <div className="bet-history-table-wrap">
+                      <table className="bet-history-table">
+                        <thead>
+                          <tr>
+                            <th>Concurso</th>
+                            <th>Data</th>
+                            <th>Acertos</th>
+                            <th>Ganho</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {group.entries.map((entry) => (
+                            <tr key={entry.id}>
+                              <td>
+                                {entry.selected && (
+                                  <span className="bet-history-selected-tag">Selecionada</span>
+                                )}
+                                <span>{entry.contest}</span>
+                              </td>
+                              <td>{date(entry.actual_date ?? entry.draw_date)}</td>
+                              <td
+                                className={
+                                  entry.hits === null
+                                    ? 'is-pending'
+                                    : entry.hits >= 11
+                                      ? 'is-winning'
+                                      : ''
+                                }
+                              >
+                                {entry.hits === null ? 'Aguardando' : `${entry.hits} acertos`}
+                              </td>
+                              <td className={entry.gain_cents > 0 ? 'is-inflow' : 'is-pending'}>
+                                {entry.gain_cents > 0 ? formatBrl(entry.gain_cents) : '—'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                );
+              })}
+          </div>
+
+          <footer className="bet-history-footer">
+            <span className="bet-history-selection-status" role="status">
+              {markedHistoryGames.length === 0
+                ? 'Marque um ou mais conjuntos acima para repetir no próximo concurso.'
+                : `${markedHistoryGames.length} ${markedHistoryGames.length === 1 ? 'conjunto marcado' : 'conjuntos marcados'} para repetir.`}
+            </span>
+            <div className="bet-history-footer-actions">
+              <button
+                type="button"
+                className="button button-secondary button-compact"
+                onClick={() => setHistoryOpen(false)}
+              >
+                Fechar
+              </button>
+              <button
+                type="button"
+                className="button button-primary button-compact"
+                disabled={markedHistoryGames.length === 0}
+                onClick={repeatFromHistory}
+              >
+                Repetir Selecionados
+                {markedHistoryGames.length > 0 ? ` (${markedHistoryGames.length})` : ''}
+              </button>
+            </div>
+          </footer>
+        </div>
+      </dialog>
     </div>
   );
 }

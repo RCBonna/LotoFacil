@@ -17,6 +17,92 @@ for (const width of [390, 768, 1440]) {
       historical?: boolean;
     } | null = null;
     await page.route('**/api/bets/next', (route) => route.fulfill({ json: target }));
+    await page.route('**/api/generation/palpite', (route) =>
+      route.fulfill({
+        json: {
+          numbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+          summary:
+            'Palpite IA gerado com base nos últimos 30 concursos: 7 pares, 6 primos, soma 120. Edite as dezenas livremente.',
+        },
+      })
+    );
+    await page.route('**/api/bets/history', (route) =>
+      route.fulfill({
+        json: {
+          unique_sets: 2,
+          repeated_sets: 1,
+          total_entries: 4,
+          groups: [
+            {
+              key: '01-02-03-04-05-06-07-08-09-10-11-12-13-14-15',
+              numbers: Array.from({ length: 15 }, (_, i) => i + 1),
+              times_played: 3,
+              checked_count: 3,
+              pending_count: 0,
+              best_hits: 12,
+              winning_count: 2,
+              paid_cents: 1050,
+              gain_cents: 2100,
+              entries: [
+                {
+                  id: 'fixture-1',
+                  contest: 9998,
+                  draw_date: '2026-12-31',
+                  actual_date: '2026-12-31',
+                  hits: 11,
+                  price_cents: 350,
+                  gain_cents: 700,
+                  selected: true,
+                },
+                {
+                  id: 'fixture-old-1',
+                  contest: 9995,
+                  draw_date: '2026-12-26',
+                  actual_date: '2026-12-26',
+                  hits: 12,
+                  price_cents: 350,
+                  gain_cents: 1400,
+                  selected: false,
+                },
+                {
+                  id: 'fixture-old-2',
+                  contest: 9990,
+                  draw_date: '2026-12-20',
+                  actual_date: '2026-12-20',
+                  hits: 9,
+                  price_cents: 350,
+                  gain_cents: 0,
+                  selected: false,
+                },
+              ],
+            },
+            {
+              key: '05-06-07-08-09-10-11-12-13-14-15-16-17-18-19',
+              numbers: Array.from({ length: 15 }, (_, i) => i + 5),
+              times_played: 1,
+              checked_count: 1,
+              pending_count: 0,
+              best_hits: 10,
+              winning_count: 0,
+              paid_cents: 350,
+              gain_cents: 0,
+              entries: [
+                {
+                  id: 'fixture-3',
+                  contest: 9998,
+                  draw_date: '2026-12-31',
+                  actual_date: '2026-12-31',
+                  hits: 10,
+                  price_cents: 350,
+                  gain_cents: 0,
+                  selected: true,
+                },
+              ],
+            },
+          ],
+        },
+      })
+    );
     await page.route('**/api/bets/contest/*', (route) => {
       const contest = Number(route.request().url().split('/').pop());
       return route.fulfill({
@@ -221,6 +307,10 @@ for (const width of [390, 768, 1440]) {
     expect(saved?.draw_date).toBe('2026-11-19');
     await page.getByRole('button', { name: 'Criar Jogo', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Criar Jogo Manualmente' })).toBeVisible();
+    await page.getByRole('button', { name: 'Palpite IA', exact: true }).click();
+    await expect(page.locator('.bet-create-panel .comparison-board .is-drawn')).toHaveCount(15);
+    await expect(page.locator('.bet-palpite-note')).toContainText('Palpite IA gerado');
+    await page.getByRole('button', { name: 'Limpar', exact: true }).click();
     for (const num of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 24, 25]) {
       const label = String(num).padStart(2, '0');
       await page.getByRole('button', { name: `Dezena ${label}`, exact: true }).click();
@@ -250,6 +340,21 @@ for (const width of [390, 768, 1440]) {
     await page.locator('.bet-prices-panel').getByRole('button', { name: 'Fechar' }).click();
     await comparable.nth(0).check();
     await comparable.nth(1).check();
+    await page.getByRole('button', { name: 'Histórico das Dezenas (2)', exact: true }).click();
+    const historyDialog = page.locator('.bet-history-dialog');
+    await expect(historyDialog).toBeVisible();
+    await expect(historyDialog.locator('.bet-history-group')).toHaveCount(2);
+    await expect(historyDialog).toContainText('Jogado 3 vezes');
+    await expect(historyDialog).toContainText('Jogado 1 vez');
+    await expect(historyDialog).toContainText('9995');
+    await expect(historyDialog).toContainText('12 acertos');
+    await historyDialog.getByLabel('Somente repetidos (2+)').check();
+    await expect(historyDialog.locator('.bet-history-group')).toHaveCount(1);
+    await historyDialog.locator('.bet-history-check input').first().check();
+    await historyDialog.getByRole('button', { name: 'Repetir Selecionados (1)' }).click();
+    await expect(historyDialog).not.toBeVisible();
+    await expect(page.locator('.bet-duplicate-panel')).toBeVisible();
+    await page.locator('.bet-duplicate-panel').getByRole('button', { name: 'Cancelar' }).click();
     await page.getByRole('button', { name: 'Comparar 2 Apostas', exact: true }).click();
     await expect(
       page.getByRole('heading', { name: 'Comparação com o Concurso 9998' })

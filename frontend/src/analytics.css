@@ -585,10 +585,10 @@
   table-layout: fixed;
 }
 .bets-column-select {
-  width: 5%;
+  width: 36px;
 }
 .bets-column-numbers {
-  width: 31%;
+  width: 33%;
 }
 .bets-column-contest {
   width: 8%;
@@ -605,8 +605,20 @@
 .bets-column-registered {
   width: 15%;
 }
-.bets-table th:nth-child(2),
-.bets-table td:nth-child(2) {
+.bets-page .bets-table th.bet-select-column,
+.bets-page .bets-table td.bet-select-cell {
+  padding-right: 4px;
+  padding-left: 12px;
+  text-align: center;
+}
+.bets-page .bets-table th.bet-select-column svg {
+  display: block;
+  margin: 0 auto;
+  color: var(--color-muted);
+}
+.bets-page .bets-table th:nth-child(2),
+.bets-page .bets-table td:nth-child(2) {
+  padding-left: 6px;
   text-align: left;
 }
 .bet-numbers-cell {
@@ -745,6 +757,23 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+.bet-palpite-note {
+  margin: 0;
+  max-width: 300px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg);
+  color: var(--color-muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+.bet-palpite-error {
+  margin: 0;
+  max-width: 300px;
+  color: var(--color-error);
+  font-size: 0.75rem;
 }
 .bet-create-queue {
   margin-top: 16px;
@@ -1097,5 +1126,270 @@
   .bet-section-actions {
     justify-content: flex-start;
     width: 100%;
+  }
+}
+
+.bet-history-dialog {
+  width: min(860px, calc(100vw - 32px));
+  max-height: 86dvh;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  overflow: hidden;
+}
+.bet-history-dialog::backdrop {
+  background: oklch(0.1 0.01 260 / 0.72);
+}
+.bet-history-shell {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  max-height: 86dvh;
+}
+.bet-history-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+.bet-history-header h2 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.bet-history-header p {
+  font-size: 0.75rem;
+  color: var(--color-muted);
+  max-width: 68ch;
+}
+.bet-history-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding: 12px 24px;
+  background: var(--color-elevated);
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.75rem;
+}
+.bet-history-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+.bet-history-counts strong {
+  color: var(--color-text);
+  font-weight: 600;
+}
+.bet-history-controls {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.bet-history-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--color-text);
+}
+.bet-history-toggle input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--color-primary);
+}
+.bet-history-body {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.bet-history-feedback {
+  padding: 20px 0;
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+}
+.bet-history-error {
+  padding: 12px 16px;
+  border: 1px solid var(--color-error);
+  border-radius: 6px;
+  color: var(--color-error);
+  font-size: 0.8125rem;
+}
+.bet-history-group {
+  flex-shrink: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-bg);
+  overflow: hidden;
+}
+.bet-history-group.is-marked {
+  border-color: var(--color-link);
+}
+.bet-history-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+.bet-history-check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  min-width: 0;
+}
+.bet-history-check input {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  accent-color: var(--color-primary);
+}
+.bet-history-numbers {
+  flex-wrap: wrap;
+}
+.bet-history-numbers > span {
+  background: var(--color-elevated);
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+}
+.bet-history-badge {
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--color-border);
+  color: var(--color-muted);
+  background: var(--color-surface);
+}
+.bet-history-badge.is-repeated {
+  border-color: oklch(0.45 0.12 253);
+  background: var(--color-selected);
+  color: var(--color-link);
+}
+.bet-history-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: 0;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+  font-variant-numeric: tabular-nums;
+}
+.bet-history-metrics > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.bet-history-metrics dt {
+  font-size: 0.6875rem;
+  color: var(--color-muted);
+}
+.bet-history-metrics dd {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+.bet-history-metrics dd.is-winning {
+  color: oklch(0.76 0.15 150);
+}
+.bet-history-metrics .is-outflow dd {
+  color: oklch(0.72 0.16 25);
+}
+.bet-history-metrics .is-inflow dd {
+  color: oklch(0.76 0.15 150);
+}
+.bet-history-table-wrap {
+  overflow-x: auto;
+}
+.bet-history-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.bet-history-table th,
+.bet-history-table td {
+  padding: 8px 16px;
+  text-align: right;
+  border-bottom: 1px solid var(--color-border);
+}
+.bet-history-table thead th {
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: var(--color-muted);
+  background: var(--color-bg);
+}
+.bet-history-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.bet-history-table td.is-winning {
+  color: oklch(0.76 0.15 150);
+  font-weight: 600;
+}
+.bet-history-table td.is-inflow {
+  color: oklch(0.76 0.15 150);
+  font-weight: 600;
+}
+.bet-history-table td.is-pending {
+  color: var(--color-muted);
+}
+.bet-history-selected-tag {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--color-selected);
+  color: var(--color-link);
+  font-size: 0.625rem;
+  font-weight: 600;
+  vertical-align: middle;
+}
+.bet-history-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 14px 24px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-elevated);
+}
+.bet-history-selection-status {
+  font-size: 0.75rem;
+  color: var(--color-muted);
+}
+.bet-history-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+@media (max-width: 640px) {
+  .bet-history-dialog {
+    width: calc(100vw - 16px);
+    max-height: 90dvh;
+  }
+  .bet-history-header,
+  .bet-history-toolbar,
+  .bet-history-body,
+  .bet-history-footer {
+    padding-right: 16px;
+    padding-left: 16px;
   }
 }

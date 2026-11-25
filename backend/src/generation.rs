@@ -116,6 +116,17 @@ struct SuggestInput {
     quantity: Option<usize>,
     window_count: Option<usize>,
 }
+#[derive(Default, Deserialize)]
+struct PalpiteInput {
+    #[serde(default)]
+    exclude_games: Vec<Vec<u8>>,
+}
+#[derive(Serialize)]
+struct PalpiteResponse {
+    numbers: Vec<u8>,
+    summary: String,
+    window: Window,
+}
 #[derive(Serialize)]
 struct Suggestion {
     text: String,
@@ -131,6 +142,7 @@ pub fn router(storage: Storage) -> Router<crate::jobs::Jobs> {
     Router::new()
         .route("/generation/preview", post(preview))
         .route("/generation/suggest", post(suggest))
+        .route("/generation/palpite", post(palpite))
         .route("/generation", get(current).post(start))
         .route("/generation/cancel", post(cancel))
         .with_state::<crate::jobs::Jobs>(Engine {
@@ -724,6 +736,234 @@ async fn suggest(
         summary,
         window: analysis.window,
         historical_window: analysis.historical_window,
+    }))
+}
+
+async fn palpite(
+    State(e): State<Engine>,
+    body: Option<Json<PalpiteInput>>,
+) -> Result<Json<PalpiteResponse>, Failure> {
+    let input = body.map(|Json(v)| v).unwrap_or_default();
+    let (revision, all) = e.storage.snapshot().await.map_err(|_| {
+        fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Falha ao consultar histórico.",
+        )
+    })?;
+    if all.is_empty() {
+        return Err(fail(
+            StatusCode::BAD_REQUEST,
+            "Importe o histórico oficial antes de gerar um Palpite IA.",
+        ));
+    }
+    let query = WindowQuery {
+        window: Some("last".into()),
+        count: Some(30),
+        from: None,
+        to: None,
+    };
+    let analysis =
+        analytics::analyze(&all, &query, revision).map_err(|m| fail(StatusCode::BAD_REQUEST, m))?;
+    let find_metric = |agg: &analytics::Aggregate, key: &str| {
+        agg.metrics
+            .iter()
+            .find(|m| m.key == key)
+            .cloned()
+            .unwrap_or(analytics::Metric {
+                key: key.into(),
+                samples: 0,
+                mean: None,
+                min: None,
+                max: None,
+                modes: vec![],
+                distribution: vec![],
+            })
+    };
+    let (evens_min, evens_max) = top_interval(
+        &find_metric(&analysis.selected, "evens"),
+        &find_metric(&analysis.historical, "evens"),
+        2,
+        6,
+        8,
+    );
+    let (primes_min, primes_max) = top_interval(
+        &find_metric(&analysis.selected, "primes"),
+        &find_metric(&analysis.historical, "primes"),
+        3,
+        4,
+        6,
+    );
+    let (frame_min, frame_max) = top_interval(
+        &find_metric(&analysis.selected, "frame"),
+        &find_metric(&analysis.historical, "frame"),
+        2,
+        9,
+        11,
+    );
+    let (fib_min, fib_max) = top_interval(
+        &find_metric(&analysis.selected, "fibonacci"),
+        &find_metric(&analysis.historical, "fibonacci"),
+        3,
+        3,
+        5,
+    );
+    let (rep_min, rep_max) = top_interval(
+        &find_metric(&analysis.selected, "repeated"),
+        &find_metric(&analysis.historical, "repeated"),
+        3,
+        8,
+        10,
+    );
+    let sel_sum = find_metric(&analysis.selected, "sum").mean.unwrap_or(195.0);
+    let hist_sum = find_metric(&analysis.historical, "sum")
+        .mean
+        .unwrap_or(195.0);
+    let center_sum = (sel_sum * 0.65 + hist_sum * 0.35).round() as i32;
+    let sum_min = (center_sum - 18).clamp(165, 210) as u16;
+    let sum_max = (center_sum + 18).clamp(sum_min as i32 + 10, 230) as u16;
+
+    let selected_draws: Vec<_> = all.values().rev().take(analysis.window.samples).collect();
+    let mut hot_total = 0usize;
+    let mut neutral_total = 0usize;
+    for d in &selected_draws {
+        for &n in &d.numbers {
+            match analysis.frequencies[usize::from(n - 1)].category {
+                Some("hot") => hot_total += 1,
+                Some("neutral") => neutral_total += 1,
+                _ => {}
+            }
+        }
+    }
+    let samples = selected_draws.len().max(1);
+    let hot_avg = (hot_total as f64 / samples as f64).round() as u16;
+    let neutral_avg = (neutral_total as f64 / samples as f64).round() as u16;
+    let hot_min = hot_avg.saturating_sub(1).clamp(4, 6);
+    let hot_max = (hot_avg + 1).clamp(hot_min + 1, 7);
+    let neutral_min = neutral_avg.saturating_sub(1).clamp(4, 6);
+    let neutral_max = (neutral_avg + 1).clamp(neutral_min + 1, 7);
+    let cold_min = 15u16.saturating_sub(hot_max + neutral_max).clamp(2, 4);
+    let cold_max = 15u16
+        .saturating_sub(hot_min + neutral_min)
+        .clamp(cold_min + 1, 5);
+
+    let mut strict_bounds = BTreeMap::new();
+    for (k, min, max) in [
+        ("evens", evens_min, evens_max),
+        ("primes", primes_min, primes_max),
+        ("frame", frame_min, frame_max),
+        ("fibonacci", fib_min, fib_max),
+        ("repeated", rep_min, rep_max),
+        ("sum", sum_min, sum_max),
+        ("hot", hot_min, hot_max),
+        ("neutral", neutral_min, neutral_max),
+        ("cold", cold_min, cold_max),
+    ] {
+        strict_bounds.insert(k.to_string(), Bound { min, max });
+    }
+
+    let excluded_masks: BTreeSet<u32> = input
+        .exclude_games
+        .iter()
+        .filter(|g| g.len() == 15 && g.iter().all(|&n| (1..=25).contains(&n)))
+        .map(|g| g.iter().fold(0u32, |m, n| m | (1 << (n - 1))))
+        .collect();
+    let history_masks: BTreeSet<u32> = all
+        .values()
+        .map(|d| d.numbers.iter().fold(0u32, |m, n| m | (1 << (n - 1))))
+        .collect();
+    let reference = all.values().next_back().cloned();
+    let classes: [String; 25] = std::array::from_fn(|i| {
+        analysis.frequencies[i]
+            .category
+            .unwrap_or("unavailable")
+            .to_string()
+    });
+    let preview_ctx = Preview {
+        id: String::new(),
+        text: String::new(),
+        seed: uuid::Uuid::new_v4().to_string(),
+        algorithm: ALGORITHM.into(),
+        revision,
+        window: analysis.window.clone(),
+        history_window: analysis.historical_window,
+        history_draws: vec![],
+        rules: Rules {
+            quantity: 1,
+            max_historical_overlap: 14,
+            fixed: vec![],
+            excluded: vec![],
+            bounds: strict_bounds.clone(),
+        },
+        issues: vec![],
+        labels: vec![],
+        classes,
+        reference,
+        reference_selection: None,
+    };
+
+    let pool: Vec<u8> = (1..=25).collect();
+    let space = choose(25, 15);
+    let hash = seed(&preview_ctx.seed);
+    let mut rank = hash as usize % space;
+    let mut step = ((hash >> 32) as usize % space).max(1);
+    while gcd(step, space) != 1 {
+        step += 1;
+    }
+
+    let mut chosen: Option<Game> = None;
+    let mut fallback: Option<Game> = None;
+    for _ in 0..50_000 {
+        let numbers: [u8; 15] = unrank(&pool, rank, 15).try_into().unwrap();
+        rank = (rank + step) % space;
+        let mask = numbers.iter().fold(0u32, |m, n| m | (1 << (n - 1)));
+        if history_masks.contains(&mask) || excluded_masks.contains(&mask) {
+            continue;
+        }
+        let game = evaluate(numbers, &preview_ctx);
+        if fallback.is_none()
+            && game.indicators.evens >= 6
+            && game.indicators.evens <= 9
+            && game.indicators.sum >= 165
+            && game.indicators.sum <= 230
+        {
+            fallback = Some(game.clone());
+        }
+        if strict_bounds.iter().all(|(k, b)| {
+            let v = value(&game, k);
+            v >= b.min && v <= b.max
+        }) {
+            chosen = Some(game);
+            break;
+        }
+    }
+
+    let game = chosen
+        .or(fallback)
+        .unwrap_or_else(|| evaluate(unrank(&pool, rank, 15).try_into().unwrap(), &preview_ctx));
+    let ind = &game.indicators;
+    let rep_part = ind
+        .repeated
+        .map(|r| format!(", {r} repetidas do último concurso"))
+        .unwrap_or_default();
+    let summary = format!(
+        "Palpite IA gerado com base nos últimos {} concursos (revisão {}): {} pares, {} primos, {} moldura, {} Fibonacci{}, soma {}, {}Q/{}N/{}F. Edite as dezenas livremente antes de adicionar; análise descritiva, sem alterar a probabilidade do sorteio.",
+        analysis.window.samples,
+        revision,
+        ind.evens,
+        ind.primes,
+        ind.frame,
+        ind.fibonacci,
+        rep_part,
+        ind.sum,
+        game.hot,
+        game.neutral,
+        game.cold,
+    );
+
+    Ok(Json(PalpiteResponse {
+        numbers: game.numbers.to_vec(),
+        summary,
+        window: analysis.window,
     }))
 }
 async fn preview(

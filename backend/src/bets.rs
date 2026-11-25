@@ -40,6 +40,7 @@ pub fn router() -> Router<Jobs> {
         .route("/bets/next", get(next))
         .route("/bets/contest/{contest}", get(contest_info))
         .route("/bets/prices", get(list_prices).post(save_prices))
+        .route("/bets/history", post(history))
         .route("/bets/delete", post(delete_bets))
         .route("/bets/{id}/delete", post(delete_bet))
         .route("/bets/{id}/prize", post(update_prize))
@@ -76,6 +77,187 @@ async fn delete_bets(State(jobs): State<Jobs>, Json(input): Json<DeleteBatch>) -
     }
     tx.commit().await.map_err(db_error)?;
     Ok(Json(json!({"deleted": deleted})))
+}
+
+#[derive(Deserialize)]
+struct HistoryRequest {
+    ids: Vec<String>,
+}
+
+async fn history(State(jobs): State<Jobs>, Json(input): Json<HistoryRequest>) -> ApiResult<Value> {
+    if input.ids.is_empty()
+        || input.ids.len() > 1_000
+        || input
+            .ids
+            .iter()
+            .any(|id| id.trim().is_empty() || id.len() > 100)
+    {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_BET_IDS",
+            "Selecione entre 1 e 1.000 apostas válidas para consultar o histórico.",
+        ));
+    }
+    let selected_ids: BTreeSet<String> = input.ids.iter().cloned().collect();
+    let mut tx = jobs.storage.pool.begin().await.map_err(db_error)?;
+
+    let id_placeholders = vec!["?"; input.ids.len()].join(",");
+    let mask_sql = format!("SELECT DISTINCT mask FROM bets WHERE id IN ({id_placeholders})");
+    let mut mask_query = sqlx::query(&mask_sql);
+    for id in &input.ids {
+        mask_query = mask_query.bind(id);
+    }
+    let mask_rows = mask_query.fetch_all(&mut *tx).await.map_err(db_error)?;
+    let masks: Vec<i64> = mask_rows
+        .iter()
+        .map(|row| row.try_get::<i64, _>("mask"))
+        .collect::<Result<_, _>>()
+        .map_err(db_error)?;
+
+    if masks.is_empty() {
+        return Ok(Json(json!({
+            "unique_sets": 0,
+            "repeated_sets": 0,
+            "total_entries": 0,
+            "groups": [],
+        })));
+    }
+
+    let price_expr = "COALESCE(b.price_cents, (SELECT p.price_cents FROM bet_prices p WHERE p.numbers_count = json_array_length(b.numbers) AND p.effective_from <= date(b.created_at, '-3 hours') ORDER BY p.effective_from DESC LIMIT 1), (SELECT p.price_cents FROM bet_prices p WHERE p.numbers_count = json_array_length(b.numbers) ORDER BY p.effective_from ASC LIMIT 1), 0)";
+    let base15_expr = "COALESCE((SELECT p.price_cents FROM bet_prices p WHERE p.numbers_count = 15 AND p.effective_from <= date(b.created_at, '-3 hours') ORDER BY p.effective_from DESC LIMIT 1), (SELECT p.price_cents FROM bet_prices p WHERE p.numbers_count = 15 ORDER BY p.effective_from ASC LIMIT 1), 350)";
+    let mask_placeholders = vec!["?"; masks.len()].join(",");
+    let rows_sql = format!(
+        "SELECT b.id, b.mask, b.contest, b.draw_date, b.numbers, b.hits, b.prize_cents,
+                r.draw_date actual_date, r.prize_14_cents, r.prize_15_cents,
+                ({price_expr}) effective_price_cents, ({base15_expr}) base15_cents
+         FROM bets b
+         LEFT JOIN results r ON r.contest = b.contest
+         WHERE b.mask IN ({mask_placeholders})
+         ORDER BY b.contest DESC, b.created_at DESC, b.id"
+    );
+    let mut rows_query = sqlx::query(&rows_sql);
+    for mask in &masks {
+        rows_query = rows_query.bind(mask);
+    }
+    let records = rows_query.fetch_all(&mut *tx).await.map_err(db_error)?;
+
+    struct GroupAccum {
+        numbers: Vec<u8>,
+        checked_count: usize,
+        pending_count: usize,
+        best_hits: Option<i64>,
+        winning_count: usize,
+        paid_cents: i64,
+        gain_cents: i64,
+        entries: Vec<Value>,
+    }
+
+    let mut by_mask: BTreeMap<i64, GroupAccum> = BTreeMap::new();
+    let mut total_entries = 0usize;
+
+    for row in records {
+        let mask: i64 = row.try_get("mask").map_err(db_error)?;
+        let id: String = row.try_get("id").map_err(db_error)?;
+        let contest: i64 = row.try_get("contest").map_err(db_error)?;
+        let draw_date: String = row.try_get("draw_date").map_err(db_error)?;
+        let actual_date: Option<String> = row.try_get("actual_date").map_err(db_error)?;
+        let hits: Option<i64> = row.try_get("hits").map_err(db_error)?;
+        let prize_cents: Option<i64> = row.try_get("prize_cents").map_err(db_error)?;
+        let price_cents: i64 = row.try_get("effective_price_cents").map_err(db_error)?;
+        let base15_cents: i64 = row.try_get("base15_cents").map_err(db_error)?;
+        let official_14: Option<i64> = row.try_get("prize_14_cents").map_err(db_error)?;
+        let official_15: Option<i64> = row.try_get("prize_15_cents").map_err(db_error)?;
+        let numbers: Vec<u8> = serde_json::from_str(
+            &row.try_get::<String, _>("numbers").map_err(db_error)?,
+        )
+        .map_err(|_| {
+            error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "INVALID_STORED_BET",
+                "Jogo salvo inválido. Verifique a integridade do banco.",
+            )
+        })?;
+        let gain_cents = prize_cents.unwrap_or_else(|| {
+            hits.map_or(0, |h| {
+                compute_gain_cents(numbers.len(), h, base15_cents, official_14, official_15)
+            })
+        });
+        let group = by_mask.entry(mask).or_insert_with(|| GroupAccum {
+            numbers: numbers.clone(),
+            checked_count: 0,
+            pending_count: 0,
+            best_hits: None,
+            winning_count: 0,
+            paid_cents: 0,
+            gain_cents: 0,
+            entries: Vec::new(),
+        });
+        if let Some(h) = hits {
+            group.checked_count += 1;
+            group.best_hits = Some(group.best_hits.map_or(h, |best| best.max(h)));
+            if h >= 11 {
+                group.winning_count += 1;
+            }
+        } else {
+            group.pending_count += 1;
+        }
+        group.paid_cents += price_cents;
+        group.gain_cents += gain_cents;
+        group.entries.push(json!({
+            "id": id,
+            "contest": contest,
+            "draw_date": draw_date,
+            "actual_date": actual_date,
+            "hits": hits,
+            "price_cents": price_cents,
+            "gain_cents": gain_cents,
+            "selected": selected_ids.contains(&id),
+        }));
+        total_entries += 1;
+    }
+
+    let mut groups: Vec<GroupAccum> = by_mask.into_values().collect();
+    groups.sort_by(|a, b| {
+        b.entries
+            .len()
+            .cmp(&a.entries.len())
+            .then_with(|| b.best_hits.unwrap_or(-1).cmp(&a.best_hits.unwrap_or(-1)))
+            .then_with(|| b.winning_count.cmp(&a.winning_count))
+            .then_with(|| a.numbers.cmp(&b.numbers))
+    });
+
+    let unique_sets = groups.len();
+    let repeated_sets = groups.iter().filter(|g| g.entries.len() >= 2).count();
+    let serialized: Vec<Value> = groups
+        .into_iter()
+        .map(|g| {
+            let key = g
+                .numbers
+                .iter()
+                .map(|n| format!("{n:02}"))
+                .collect::<Vec<_>>()
+                .join("-");
+            json!({
+                "key": key,
+                "numbers": g.numbers,
+                "times_played": g.entries.len(),
+                "checked_count": g.checked_count,
+                "pending_count": g.pending_count,
+                "best_hits": g.best_hits,
+                "winning_count": g.winning_count,
+                "paid_cents": g.paid_cents,
+                "gain_cents": g.gain_cents,
+                "entries": g.entries,
+            })
+        })
+        .collect();
+
+    Ok(Json(json!({
+        "unique_sets": unique_sets,
+        "repeated_sets": repeated_sets,
+        "total_entries": total_entries,
+        "groups": serialized,
+    })))
 }
 
 async fn delete_bet(State(jobs): State<Jobs>, Path(id): Path<String>) -> ApiResult<Value> {
@@ -530,8 +712,10 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
     } else {
         (page * 30) as i64
     };
+    let numbers_sort_key =
+        "(SELECT group_concat(printf('%02d', value), '-') FROM json_each(b.numbers))";
     let sql = format!(
-        "SELECT b.*,r.draw_date actual_date,r.prize_14_cents,r.prize_15_cents,({}) result_mask,({price_expr}) effective_price_cents,({base15_expr}) base15_cents FROM bets b LEFT JOIN results r ON r.contest=b.contest WHERE (? IS NULL OR b.contest=?) AND (? IS NULL OR b.draw_date=?) AND ({hits_clause}) ORDER BY b.contest DESC,b.created_at DESC,b.id LIMIT ? OFFSET ?",
+        "SELECT b.*,r.draw_date actual_date,r.prize_14_cents,r.prize_15_cents,({}) result_mask,({price_expr}) effective_price_cents,({base15_expr}) base15_cents FROM bets b LEFT JOIN results r ON r.contest=b.contest WHERE (? IS NULL OR b.contest=?) AND (? IS NULL OR b.draw_date=?) AND ({hits_clause}) ORDER BY b.contest DESC,{numbers_sort_key} ASC,b.created_at DESC,b.id LIMIT ? OFFSET ?",
         result_mask()
     );
     let records = sqlx::query(&sql)
