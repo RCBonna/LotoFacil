@@ -241,3 +241,25 @@ for (const [name, width, height] of [
     ).toBe(true);
   });
 }
+
+test('permite abrir qualquer página na mesma aba ou em nova aba pela URL', async ({ page }) => {
+  await page.goto('/?page=analytics');
+  await expect(page.getByRole('heading', { name: 'Análises', exact: true })).toBeVisible();
+  const expectedLinks = [
+    ['Resultados', '?page=results'],
+    ['Análises', '?page=analytics'],
+    ['Combinações', '?page=combinations'],
+    ['Gerar Jogos', '?page=generation'],
+    ['Simulações', '?page=simulations'],
+    ['Minhas Apostas', '?page=bets'],
+    ['Validar Esta Etapa', '?page=validation'],
+  ] as const;
+  for (const [label, href] of expectedLinks) {
+    const link = page.getByRole('link', { name: `Abrir ${label} em nova aba`, exact: true });
+    await expect(link).toHaveAttribute('href', href);
+    await expect(link).toHaveAttribute('target', '_blank');
+  }
+  await page.getByRole('button', { name: 'Minhas Apostas', exact: true }).click();
+  await expect(page).toHaveURL(/\?page=bets$/);
+  await expect(page.getByRole('heading', { name: 'Minhas Apostas', exact: true })).toBeVisible();
+});

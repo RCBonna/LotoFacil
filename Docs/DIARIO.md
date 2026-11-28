@@ -699,3 +699,13 @@
 - **Interface (`frontend/src/Bets.tsx`, `frontend/src/analytics.css`):**
   - Adicionado o botão **Palpite IA** (primário com ícone `Sparkles`) na barra de ações de **Criar Jogo Manualmente**, preenchendo o volante interativo e o espelho em tempo real, permitindo edição livre das dezenas antes de clicar em **+ Adicionar Outro Jogo**.
 - **Documentação e Testes:** Atualizados `Docs/MANUAL-DO-USUARIO.md` e `tests/bets.spec.ts`. Sem commit/push.
+- **Documentação de empacotamento Windows (25/11/2026 19:28):** Criado `Docs/EMPACOTAMENTO-WINDOWS.md` registrando a análise de portabilidade, opções de empacotamento (`.zip` portátil, instalador Inno Setup `.exe` e Tauri v2), migração do SQLite para outro PC e cuidados com SmartScreen. Sem alterações de código; sem commit/push.
+
+### Abrir Qualquer Tela na Mesma Aba ou em Nova Aba (28/11/2026)
+
+- **Navegação (`frontend/src/App.tsx`, `frontend/src/styles.css`):**
+  - Sincronizada a página ativa com a query string `?page=` (`results`, `analytics`, `combinations`, `generation`, `simulations`, `bets`, `validation`) via `history.pushState` + `popstate`, permitindo abrir qualquer tela diretamente pela URL e usar Voltar/Avançar do navegador.
+  - Adicionado ícone discreto `ExternalLink` (`<a href="?page=..." target="_blank" rel="noopener noreferrer">`) ao lado de todos os itens de página no menu lateral, preservando o clique principal na mesma aba.
+- **Documentação e Testes:** Atualizados `Docs/MANUAL-DO-USUARIO.md` e `tests/foundation.spec.ts` (390, 768 e 1440 px + verificação dos links de nova aba e abertura direta em `/?page=analytics`). Sem commit/push.
+- **Separador entre concursos e ordenação em Gerar Jogos (28/11/2026 20:46):** Reforçado o contraste entre blocos de concursos consecutivos na tabela de **Minhas Apostas** (`frontend/src/analytics.css`: alternância `0.205` vs `0.18` e divisória `2px solid oklch(0.5 0.09 255)` com respiro superior em `.is-contest-boundary`) e ordenada a lista de **Jogos Gerados** em ordem crescente pelas dezenas (`games.sort_unstable_by_key(|g| g.numbers)` em `backend/src/generation.rs`). Sem commit/push.
+- **Adensamento da tabela de Jogos Gerados (28/11/2026 20:51):** Reduzido o preenchimento horizontal das colunas de indicadores em `.generation-output .combo-table` (`padding: 9px 8px`, `font-size: 0.75rem`, margens externas `16px` em `frontend/src/generation.css`), eliminando o excesso de espaço entre colunas e mantendo toda a grade mais compacta e legível. Sem commit/push.

@@ -710,10 +710,11 @@
   background: var(--color-surface);
 }
 .bets-table tbody tr.is-contest-odd > td {
-  background: oklch(0.215 0.009 255);
+  background: oklch(0.18 0.014 258);
 }
 .bets-table tbody tr.is-contest-boundary > td {
-  border-top: 1px solid oklch(0.35 0.014 255);
+  border-top: 2px solid oklch(0.5 0.09 255);
+  padding-top: 11px;
 }
 .bet-duplicate-panel {
   border-bottom: 1px solid var(--color-border);

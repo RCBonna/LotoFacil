@@ -263,6 +263,22 @@
   color: var(--color-error);
   font-weight: 600;
 }
+.generation-output .combo-table table {
+  font-size: 0.75rem;
+}
+.generation-output .combo-table th,
+.generation-output .combo-table td {
+  padding: 9px 8px;
+}
+.generation-output .combo-table th:first-child,
+.generation-output .combo-table td:first-child {
+  padding-left: 16px;
+  padding-right: 12px;
+}
+.generation-output .combo-table th:last-child,
+.generation-output .combo-table td:last-child {
+  padding-right: 16px;
+}
 
 .reference-line {
   display: block;

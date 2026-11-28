@@ -1439,6 +1439,7 @@ async fn start(
                 "partial"
             }
             .into();
+            games.sort_unstable_by_key(|g| g.numbers);
             r.games = games;
             r.message = reason.into();
         }

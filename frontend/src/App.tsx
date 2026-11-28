@@ -8,6 +8,7 @@ import {
   CircleHelp,
   ClipboardCheck,
   Database,
+  ExternalLink,
   FlaskConical,
   Grid2X2,
   Info,
@@ -67,11 +68,43 @@ function useConnection() {
   return { connection, verify };
 }
 
+type PageKey =
+  'results' | 'analytics' | 'combinations' | 'generation' | 'simulations' | 'bets' | 'validation';
+
+const VALID_PAGES: readonly PageKey[] = [
+  'results',
+  'analytics',
+  'combinations',
+  'generation',
+  'simulations',
+  'bets',
+  'validation',
+];
+
+function pageFromLocation(): PageKey {
+  const value = new URLSearchParams(window.location.search).get('page');
+  return VALID_PAGES.includes(value as PageKey) ? (value as PageKey) : 'results';
+}
+
+function pageHref(target: PageKey): string {
+  return `?page=${target}`;
+}
+
 export function App() {
   const { connection, verify } = useConnection();
-  const [page, setPage] = useState<
-    'results' | 'analytics' | 'combinations' | 'generation' | 'simulations' | 'bets' | 'validation'
-  >('results');
+  const [page, setPage] = useState<PageKey>(() => pageFromLocation());
+  const navigate = useCallback((target: PageKey) => {
+    setPage(target);
+    const nextSearch = pageHref(target);
+    if (window.location.search !== nextSearch) {
+      window.history.pushState({ page: target }, '', `${window.location.pathname}${nextSearch}`);
+    }
+  }, []);
+  useEffect(() => {
+    const onPopState = () => setPage(pageFromLocation());
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
   const pageTitle =
     page === 'results'
       ? 'Resultados'
@@ -125,66 +158,67 @@ export function App() {
         </div>
         <nav className="navigation" aria-label="Navegação principal">
           <p className="nav-heading">Área de Trabalho</p>
-          <button
-            className={`nav-item ${page === 'results' ? 'is-current' : ''}`}
-            aria-current={page === 'results' ? 'page' : undefined}
-            onClick={() => setPage('results')}
-          >
-            <Database size={18} />
-            <span>Resultados</span>
-            <ChevronRight className="nav-chevron" size={15} />
-          </button>
-          <button
-            className={`nav-item ${page === 'analytics' ? 'is-current' : ''}`}
-            aria-current={page === 'analytics' ? 'page' : undefined}
-            onClick={() => setPage('analytics')}
-          >
-            <ChartNoAxesCombined size={18} />
-            <span>Análises</span>
-            <ChevronRight className="nav-chevron" size={15} />
-          </button>
-          <button
-            className={`nav-item ${page === 'combinations' ? 'is-current' : ''}`}
-            aria-current={page === 'combinations' ? 'page' : undefined}
-            onClick={() => setPage('combinations')}
-          >
-            <Layers size={18} />
-            <span>Combinações</span>
-          </button>
-          <button
-            className={`nav-item ${page === 'generation' ? 'is-current' : ''}`}
-            aria-current={page === 'generation' ? 'page' : undefined}
-            onClick={() => setPage('generation')}
-          >
-            <Sparkles size={18} />
-            <span>Gerar Jogos</span>
-          </button>
-          <button
-            className={`nav-item ${page === 'simulations' ? 'is-current' : ''}`}
-            aria-current={page === 'simulations' ? 'page' : undefined}
-            onClick={() => setPage('simulations')}
-          >
-            <FlaskConical size={18} />
-            <span>Simulações</span>
-          </button>
+          {(
+            [
+              { key: 'results', label: 'Resultados', icon: Database },
+              { key: 'analytics', label: 'Análises', icon: ChartNoAxesCombined },
+              { key: 'combinations', label: 'Combinações', icon: Layers },
+              { key: 'generation', label: 'Gerar Jogos', icon: Sparkles },
+              { key: 'simulations', label: 'Simulações', icon: FlaskConical },
+            ] as const
+          ).map(({ key, label, icon: Icon }) => (
+            <div key={key} className={`nav-row ${page === key ? 'is-current' : ''}`}>
+              <button
+                type="button"
+                className={`nav-item ${page === key ? 'is-current' : ''}`}
+                aria-current={page === key ? 'page' : undefined}
+                onClick={() => navigate(key)}
+              >
+                <Icon size={18} />
+                <span>{label}</span>
+              </button>
+              <a
+                className="nav-new-tab"
+                href={pageHref(key)}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Abrir ${label} em nova aba`}
+                title={`Abrir ${label} em nova aba`}
+              >
+                <ExternalLink size={14} aria-hidden="true" />
+              </a>
+            </div>
+          ))}
           <p className="nav-heading second-heading">Acompanhamento</p>
-          <button
-            className={`nav-item ${page === 'bets' ? 'is-current' : ''}`}
-            aria-current={page === 'bets' ? 'page' : undefined}
-            onClick={() => setPage('bets')}
-          >
-            <ClipboardCheck size={18} />
-            <span>Minhas Apostas</span>
-          </button>
-          <button
-            className={`nav-item ${page === 'validation' ? 'is-current' : ''}`}
-            aria-current={page === 'validation' ? 'page' : undefined}
-            onClick={() => setPage('validation')}
-          >
-            <ClipboardCheck size={18} />
-            <span>Validar Esta Etapa</span>
-          </button>
-          <button className="nav-item" onClick={() => help.current?.showModal()}>
+          {(
+            [
+              { key: 'bets', label: 'Minhas Apostas', icon: ClipboardCheck },
+              { key: 'validation', label: 'Validar Esta Etapa', icon: ClipboardCheck },
+            ] as const
+          ).map(({ key, label, icon: Icon }) => (
+            <div key={key} className={`nav-row ${page === key ? 'is-current' : ''}`}>
+              <button
+                type="button"
+                className={`nav-item ${page === key ? 'is-current' : ''}`}
+                aria-current={page === key ? 'page' : undefined}
+                onClick={() => navigate(key)}
+              >
+                <Icon size={18} />
+                <span>{label}</span>
+              </button>
+              <a
+                className="nav-new-tab"
+                href={pageHref(key)}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Abrir ${label} em nova aba`}
+                title={`Abrir ${label} em nova aba`}
+              >
+                <ExternalLink size={14} aria-hidden="true" />
+              </a>
+            </div>
+          ))}
+          <button type="button" className="nav-item" onClick={() => help.current?.showModal()}>
             <BookOpen size={18} />
             <span>Como Usar</span>
           </button>
@@ -277,7 +311,7 @@ export function App() {
           {page === 'results' ? (
             <Results connection={connection} onRefresh={verify} />
           ) : page === 'analytics' ? (
-            <Analytics connection={connection} onResults={() => setPage('results')} />
+            <Analytics connection={connection} onResults={() => navigate('results')} />
           ) : page === 'combinations' ? (
             <Combinations connection={connection} />
           ) : page === 'generation' ? (
