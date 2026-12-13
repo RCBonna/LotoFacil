@@ -5,11 +5,12 @@ use crate::{
 };
 use axum::{
     Json, Router,
-    extract::State,
+    extract::{Path, State},
     http::StatusCode,
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
+use sqlx::Row;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{
@@ -18,7 +19,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-const ALGORITHM: &str = "combinadic-affine-v2";
+const ALGORITHM: &str = "combinadic-affine-v3";
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Bound {
     pub min: u16,
@@ -27,7 +28,10 @@ pub struct Bound {
 #[derive(Clone, Debug, Serialize)]
 pub struct Rules {
     pub quantity: usize,
+    pub numbers_per_game: u8,
     pub max_historical_overlap: u8,
+    pub max_internal_overlap: Option<u8>,
+    pub cycle_missing_min: Option<u8>,
     pub fixed: Vec<u8>,
     pub excluded: Vec<u8>,
     pub bounds: BTreeMap<String, Bound>,
@@ -46,6 +50,23 @@ struct ReferenceSelection {
     fixed: Vec<u8>,
 }
 #[derive(Clone, Serialize)]
+struct Selectivity {
+    recent_checked: usize,
+    recent_matched: usize,
+    recent_pct: f64,
+    estimated_space_pct: f64,
+    warning: Option<String>,
+}
+#[derive(Clone, Serialize)]
+struct BatchStats {
+    avg_overlap: f64,
+    max_overlap: u8,
+    high_overlap_pairs: usize,
+    total_pairs: usize,
+    covered_numbers: usize,
+    number_counts: [usize; 25],
+}
+#[derive(Clone, Serialize)]
 struct Preview {
     id: String,
     text: String,
@@ -62,10 +83,13 @@ struct Preview {
     classes: [String; 25],
     reference: Option<Draw>,
     reference_selection: Option<ReferenceSelection>,
+    cycle_missing: Vec<u8>,
+    selectivity: Option<Selectivity>,
+    estimated_total_cost_cents: i64,
 }
 #[derive(Clone, Serialize)]
 struct Game {
-    numbers: [u8; 15],
+    numbers: Vec<u8>,
     indicators: DrawIndicators,
     hot: u16,
     neutral: u16,
@@ -82,6 +106,7 @@ struct Run {
     checked: usize,
     space: usize,
     games: Vec<Game>,
+    batch_stats: Option<BatchStats>,
     message: String,
 }
 #[derive(Default)]
@@ -89,6 +114,7 @@ struct Slot {
     preview: Option<Preview>,
     run: Option<Run>,
     stop: Arc<AtomicBool>,
+    mch_cache: Option<analytics::MchStats>,
 }
 #[derive(Clone)]
 struct Engine {
@@ -120,12 +146,14 @@ struct SuggestInput {
 struct PalpiteInput {
     #[serde(default)]
     exclude_games: Vec<Vec<u8>>,
+    max_historical_overlap: Option<u8>,
 }
 #[derive(Serialize)]
 struct PalpiteResponse {
     numbers: Vec<u8>,
     summary: String,
     window: Window,
+    used_fallback: bool,
 }
 #[derive(Serialize)]
 struct Suggestion {
@@ -133,6 +161,35 @@ struct Suggestion {
     summary: String,
     window: Window,
     historical_window: Window,
+}
+#[derive(Deserialize)]
+struct SaveStrategyInput {
+    name: String,
+    text: String,
+}
+#[derive(Serialize)]
+struct SavedStrategy {
+    id: String,
+    name: String,
+    text: String,
+    created_at: String,
+    updated_at: String,
+}
+#[derive(Deserialize)]
+struct WheelInput {
+    numbers: Vec<u8>,
+    guarantee: u8,
+    max_games: Option<usize>,
+}
+#[derive(Serialize)]
+struct WheelResponse {
+    pool: Vec<u8>,
+    guarantee: u8,
+    total_subsets: usize,
+    covered_subsets: usize,
+    coverage_pct: f64,
+    estimated_cost_cents: i64,
+    games: Vec<Vec<u8>>,
 }
 type Failure = (StatusCode, Json<serde_json::Value>);
 fn fail(status: StatusCode, m: impl Into<String>) -> Failure {
@@ -143,6 +200,10 @@ pub fn router(storage: Storage) -> Router<crate::jobs::Jobs> {
         .route("/generation/preview", post(preview))
         .route("/generation/suggest", post(suggest))
         .route("/generation/palpite", post(palpite))
+        .route("/generation/mch-stats", get(mch_stats))
+        .route("/generation/strategies", get(list_strategies).post(save_strategy))
+        .route("/generation/strategies/{id}/delete", post(delete_strategy))
+        .route("/generation/wheel", post(build_wheel))
         .route("/generation", get(current).post(start))
         .route("/generation/cancel", post(cancel))
         .with_state::<crate::jobs::Jobs>(Engine {
@@ -172,8 +233,10 @@ fn metric(s: &str) -> Option<(&'static str, u16)> {
         "moldura" => ("frame", 15),
         "miolo" => ("core", 9),
         "fibonacci" => ("fibonacci", 7),
-        "soma" => ("sum", 375),
-        "sequencia" => ("longest_run", 15),
+        "multiplos3" => ("multiples3", 8),
+        "soma" => ("sum", 450),
+        "amplitude" => ("amplitude", 24),
+        "sequencia" => ("longest_run", 20),
         "consecutivos" => ("consecutive_pairs", 14),
         "repetidas" => ("repeated", 15),
         "quentes" => ("hot", 8),
@@ -284,7 +347,10 @@ fn parse_with_reference(text: &str) -> (Rules, WindowQuery, Vec<String>, ParsedR
         .collect();
     let mut r = Rules {
         quantity: 0,
+        numbers_per_game: 15,
         max_historical_overlap: 14,
+        max_internal_overlap: None,
+        cycle_missing_min: None,
         fixed: vec![],
         excluded: vec![],
         bounds: BTreeMap::new(),
@@ -302,11 +368,85 @@ fn parse_with_reference(text: &str) -> (Rules, WindowQuery, Vec<String>, ParsedR
     let mut i = 0;
     let mut window_set = false;
     let mut overlap_set = false;
+    let mut internal_overlap_set = false;
     let mut lists = BTreeSet::new();
     while i < words.len() {
         let w = words[i];
         let at = |j: usize| words.get(j).copied().unwrap_or("");
         let num = |j: usize| at(j).parse::<u32>().ok();
+        // Diversificação: "no máximo N dezenas em comum entre jogos" / "entre os jogos"
+        if (w == "no" && at(i + 1) == "maximo") || w == "maximo" {
+            let offset = if w == "no" { 2 } else { 1 };
+            if let Some(n) = num(i + offset)
+                && at(i + offset + 1) == "dezenas"
+                && at(i + offset + 2) == "em"
+                && at(i + offset + 3) == "comum"
+                && at(i + offset + 4) == "entre"
+            {
+                let (matched, consumed) = if at(i + offset + 5) == "jogos" {
+                    let extra = if at(i + offset + 6) == "gerados" { 1 } else { 0 };
+                    (true, offset + 6 + extra)
+                } else if at(i + offset + 5) == "os" && at(i + offset + 6) == "jogos" {
+                    let extra = if at(i + offset + 7) == "gerados" { 1 } else { 0 };
+                    (true, offset + 7 + extra)
+                } else {
+                    (false, 0)
+                };
+                if matched {
+                    if internal_overlap_set {
+                        issues.push("Limite de sobreposição entre jogos repetido.".into());
+                    }
+                    internal_overlap_set = true;
+                    if !(8..=14).contains(&n) {
+                        issues.push(
+                            "Use de 8 a 14 dezenas como limite de sobreposição entre jogos.".into(),
+                        );
+                    } else {
+                        r.max_internal_overlap = Some(n as u8);
+                    }
+                    i += consumed;
+                    continue;
+                }
+            }
+        }
+        // Regra de ciclo: "incluir faltantes do ciclo [atual]"
+        if matches!(w, "incluir" | "com")
+            && at(i + 1) == "faltantes"
+            && at(i + 2) == "do"
+            && at(i + 3) == "ciclo"
+        {
+            r.cycle_missing_min = Some(25); // sentinel: all missing cycle numbers
+            i += if at(i + 4) == "atual" { 5 } else { 4 };
+            continue;
+        }
+        // Regra de ciclo: "pelo menos N faltantes do ciclo [atual]"
+        if w == "pelo"
+            && at(i + 1) == "menos"
+            && num(i + 2).is_some()
+            && matches!(at(i + 3), "faltante" | "faltantes")
+            && at(i + 4) == "do"
+            && at(i + 5) == "ciclo"
+        {
+            let n = num(i + 2).unwrap();
+            if !(1..=15).contains(&n) {
+                issues.push("Informe entre 1 e 15 faltantes do ciclo.".into());
+            } else {
+                r.cycle_missing_min = Some(n as u8);
+            }
+            i += if at(i + 6) == "atual" { 7 } else { 6 };
+            continue;
+        }
+        // Jogos de 15 a 20 dezenas: "jogos de N dezenas" / "com N dezenas"
+        if matches!(w, "de" | "com") && num(i + 1).is_some() && at(i + 2) == "dezenas" {
+            let n = num(i + 1).unwrap();
+            if !(15..=20).contains(&n) {
+                issues.push("Informe entre 15 e 20 dezenas por jogo.".into());
+            } else {
+                r.numbers_per_game = n as u8;
+            }
+            i += 3;
+            continue;
+        }
         if w == "no"
             && at(i + 1) == "maximo"
             && num(i + 2).is_some()
@@ -520,20 +660,26 @@ fn parse_with_reference(text: &str) -> (Rules, WindowQuery, Vec<String>, ParsedR
         }
         i += 1;
     }
+    let game_len = usize::from(r.numbers_per_game);
     if !(1..=10_000).contains(&r.quantity) {
         issues.push("Informe de 1 a 10.000 jogos (ex.: Gere 10 jogos).".into())
     }
-    if r.fixed.len() > 15
-        || 25 - r.excluded.len() < 15
+    if r.fixed.len() > game_len
+        || 25 - r.excluded.len() < game_len
         || r.fixed.iter().any(|n| r.excluded.contains(n))
     {
-        issues.push("Fixas e excluídas são incompatíveis com um jogo de 15 dezenas.".into())
+        issues.push(format!(
+            "Fixas e excluídas são incompatíveis com um jogo de {game_len} dezenas."
+        ))
     }
+    let target_sum = u16::from(r.numbers_per_game);
     for (a, b) in [("evens", "odds"), ("frame", "core")] {
         if let (Some(a), Some(b)) = (r.bounds.get(a), r.bounds.get(b))
-            && (a.min + b.min > 15 || a.max + b.max < 15)
+            && (a.min + b.min > target_sum || a.max + b.max < target_sum)
         {
-            issues.push("Filtros complementares não permitem totalizar 15 dezenas.".into());
+            issues.push(format!(
+                "Filtros complementares não permitem totalizar {target_sum} dezenas."
+            ));
         }
     }
     let categories = ["hot", "neutral", "cold"];
@@ -550,8 +696,10 @@ fn parse_with_reference(text: &str) -> (Rules, WindowQuery, Vec<String>, ParsedR
                 .map_or(if *k == "neutral" { 9 } else { 8 }, |b| b.max)
         })
         .sum();
-    if min > 15 || max < 15 {
-        issues.push("Quentes, neutras e frias não permitem totalizar 15 dezenas.".into())
+    if min > target_sum || max < target_sum {
+        issues.push(format!(
+            "Quentes, neutras e frias não permitem totalizar {target_sum} dezenas."
+        ))
     }
     (r, q, issues, parsed_ref)
 }
@@ -590,6 +738,174 @@ fn top_interval(
         .clamp(min, ceiling);
     (min, max)
 }
+pub(crate) struct SynthesizedProfile {
+    pub bounds: BTreeMap<String, Bound>,
+    pub analysis: analytics::Analysis,
+    pub sel_sum: f64,
+    pub hist_sum: f64,
+    pub out_of_sample_targets: usize,
+}
+
+pub(crate) fn synthesize_profile(
+    all: &BTreeMap<i64, Draw>,
+    window_count: usize,
+    revision: i64,
+) -> Result<SynthesizedProfile, String> {
+    if all.is_empty() {
+        return Err("Importe o histórico de concursos antes de sintetizar regras pelas análises.".into());
+    }
+    let query = WindowQuery {
+        window: Some("last".into()),
+        count: Some(window_count),
+        from: None,
+        to: None,
+    };
+    let analysis = analytics::analyze(all, &query, revision)?;
+    let find_metric = |agg: &analytics::Aggregate, key: &str| {
+        agg.metrics
+            .iter()
+            .find(|m| m.key == key)
+            .cloned()
+            .unwrap_or(analytics::Metric {
+                key: key.into(),
+                samples: 0,
+                mean: None,
+                theoretical_mean: None,
+                min: None,
+                max: None,
+                modes: vec![],
+                distribution: vec![],
+            })
+    };
+    let (evens_min, evens_max) = top_interval(
+        &find_metric(&analysis.selected, "evens"),
+        &find_metric(&analysis.historical, "evens"),
+        3,
+        6,
+        8,
+    );
+    let (primes_min, primes_max) = top_interval(
+        &find_metric(&analysis.selected, "primes"),
+        &find_metric(&analysis.historical, "primes"),
+        3,
+        4,
+        6,
+    );
+    let (frame_min, frame_max) = top_interval(
+        &find_metric(&analysis.selected, "frame"),
+        &find_metric(&analysis.historical, "frame"),
+        3,
+        9,
+        11,
+    );
+    let (fib_min, fib_max) = top_interval(
+        &find_metric(&analysis.selected, "fibonacci"),
+        &find_metric(&analysis.historical, "fibonacci"),
+        3,
+        3,
+        5,
+    );
+    let (rep_min, rep_max) = top_interval(
+        &find_metric(&analysis.selected, "repeated"),
+        &find_metric(&analysis.historical, "repeated"),
+        3,
+        8,
+        10,
+    );
+    let sel_sum = find_metric(&analysis.selected, "sum").mean.unwrap_or(195.0);
+    let hist_sum = find_metric(&analysis.historical, "sum")
+        .mean
+        .unwrap_or(195.0);
+    let center_sum = (sel_sum * 0.65 + hist_sum * 0.35).round() as i32;
+    let sum_min = (center_sum - 18).clamp(165, 210) as u16;
+    let sum_max = (center_sum + 18).clamp(sum_min as i32 + 10, 230) as u16;
+
+    // Out-of-sample rolling measurement for Q/N/F (eliminates in-sample bias)
+    let draws_vec: Vec<&Draw> = all.values().collect();
+    let w = analysis.window.samples.max(5);
+    let (hot_avg_f, neutral_avg_f, oos_targets) = if draws_vec.len() > w + 5 {
+        let start = draws_vec.len().saturating_sub(200).max(w);
+        let mut counts = [0usize; 25];
+        for d in &draws_vec[start - w..start] {
+            for &n in &d.numbers {
+                counts[usize::from(n - 1)] += 1;
+            }
+        }
+        let mut hot_sum = 0usize;
+        let mut neu_sum = 0usize;
+        let mut n_targets = 0usize;
+        for t in start..draws_vec.len() {
+            let mut rank: [usize; 25] = std::array::from_fn(|i| i);
+            rank.sort_by_key(|&i| (std::cmp::Reverse(counts[i]), i));
+            let mut cat = [2u8; 25]; // 0=hot, 1=neutral, 2=cold
+            for (pos, &i) in rank.iter().enumerate() {
+                cat[i] = if pos < 8 {
+                    0
+                } else if pos < 17 {
+                    1
+                } else {
+                    2
+                };
+            }
+            for &n in &draws_vec[t].numbers {
+                match cat[usize::from(n - 1)] {
+                    0 => hot_sum += 1,
+                    1 => neu_sum += 1,
+                    _ => {}
+                }
+            }
+            n_targets += 1;
+            // Slide window forward by 1 draw
+            for &n in &draws_vec[t - w].numbers {
+                counts[usize::from(n - 1)] -= 1;
+            }
+            for &n in &draws_vec[t].numbers {
+                counts[usize::from(n - 1)] += 1;
+            }
+        }
+        (
+            hot_sum as f64 / n_targets as f64,
+            neu_sum as f64 / n_targets as f64,
+            n_targets,
+        )
+    } else {
+        (4.8, 5.4, 0)
+    };
+
+    let hot_avg = hot_avg_f.round() as u16;
+    let neutral_avg = neutral_avg_f.round() as u16;
+    let hot_min = hot_avg.saturating_sub(1).clamp(3, 5);
+    let hot_max = (hot_avg + 1).clamp(hot_min + 1, 7);
+    let neutral_min = neutral_avg.saturating_sub(1).clamp(4, 6);
+    let neutral_max = (neutral_avg + 1).clamp(neutral_min + 1, 7);
+    let cold_min = 15u16.saturating_sub(hot_max + neutral_max).clamp(3, 5);
+    let cold_max = 15u16
+        .saturating_sub(hot_min + neutral_min)
+        .clamp(cold_min + 1, 7);
+
+    let mut bounds = BTreeMap::new();
+    for (k, min, max) in [
+        ("evens", evens_min, evens_max),
+        ("primes", primes_min, primes_max),
+        ("frame", frame_min, frame_max),
+        ("fibonacci", fib_min, fib_max),
+        ("repeated", rep_min, rep_max),
+        ("sum", sum_min, sum_max),
+        ("hot", hot_min, hot_max),
+        ("neutral", neutral_min, neutral_max),
+        ("cold", cold_min, cold_max),
+    ] {
+        bounds.insert(k.to_string(), Bound { min, max });
+    }
+    Ok(SynthesizedProfile {
+        bounds,
+        analysis,
+        sel_sum,
+        hist_sum,
+        out_of_sample_targets: oos_targets,
+    })
+}
+
 async fn suggest(
     State(e): State<Engine>,
     input: Option<Json<SuggestInput>>,
@@ -603,139 +919,69 @@ async fn suggest(
             "Falha ao consultar histórico para gerar síntese.",
         )
     })?;
-    if all.is_empty() {
-        return Err(fail(
-            StatusCode::BAD_REQUEST,
-            "Importe o histórico de concursos antes de sintetizar regras pelas análises.",
-        ));
-    }
-    let query = WindowQuery {
-        window: Some("last".into()),
-        count: Some(window_count),
-        from: None,
-        to: None,
-    };
-    let analysis =
-        analytics::analyze(&all, &query, revision).map_err(|m| fail(StatusCode::BAD_REQUEST, m))?;
-    let find_metric = |agg: &analytics::Aggregate, key: &str| {
-        agg.metrics
-            .iter()
-            .find(|m| m.key == key)
-            .cloned()
-            .unwrap_or(analytics::Metric {
-                key: key.into(),
-                samples: 0,
-                mean: None,
-                min: None,
-                max: None,
-                modes: vec![],
-                distribution: vec![],
-            })
-    };
-    let (evens_min, evens_max) = top_interval(
-        &find_metric(&analysis.selected, "evens"),
-        &find_metric(&analysis.historical, "evens"),
-        2,
-        6,
-        8,
-    );
-    let (primes_min, primes_max) = top_interval(
-        &find_metric(&analysis.selected, "primes"),
-        &find_metric(&analysis.historical, "primes"),
-        3,
-        4,
-        6,
-    );
-    let (frame_min, frame_max) = top_interval(
-        &find_metric(&analysis.selected, "frame"),
-        &find_metric(&analysis.historical, "frame"),
-        2,
-        9,
-        11,
-    );
-    let (fib_min, fib_max) = top_interval(
-        &find_metric(&analysis.selected, "fibonacci"),
-        &find_metric(&analysis.historical, "fibonacci"),
-        3,
-        3,
-        5,
-    );
-    let (rep_min, rep_max) = top_interval(
-        &find_metric(&analysis.selected, "repeated"),
-        &find_metric(&analysis.historical, "repeated"),
-        3,
-        8,
-        10,
-    );
-    let sel_sum = find_metric(&analysis.selected, "sum").mean.unwrap_or(195.0);
-    let hist_sum = find_metric(&analysis.historical, "sum")
-        .mean
-        .unwrap_or(195.0);
-    let center_sum = (sel_sum * 0.65 + hist_sum * 0.35).round() as i32;
-    let sum_min = (center_sum - 18).clamp(165, 210) as u16;
-    let sum_max = (center_sum + 18).clamp(sum_min as i32 + 10, 230) as u16;
-
-    // Evaluate hot/neutral/cold distribution across the selected window draws
-    let selected_draws: Vec<_> = all.values().rev().take(analysis.window.samples).collect();
-    let mut hot_total = 0usize;
-    let mut neutral_total = 0usize;
-    for d in &selected_draws {
-        for &n in &d.numbers {
-            match analysis.frequencies[usize::from(n - 1)].category {
-                Some("hot") => hot_total += 1,
-                Some("neutral") => neutral_total += 1,
-                _ => {}
-            }
-        }
-    }
-    let samples = selected_draws.len().max(1);
-    let hot_avg = (hot_total as f64 / samples as f64).round() as u16;
-    let neutral_avg = (neutral_total as f64 / samples as f64).round() as u16;
-    let hot_min = hot_avg.saturating_sub(1).clamp(4, 6);
-    let hot_max = (hot_avg + 1).clamp(hot_min + 1, 7);
-    let neutral_min = neutral_avg.saturating_sub(1).clamp(4, 6);
-    let neutral_max = (neutral_avg + 1).clamp(neutral_min + 1, 7);
-    let cold_min = 15u16.saturating_sub(hot_max + neutral_max).clamp(2, 4);
-    let cold_max = 15u16
-        .saturating_sub(hot_min + neutral_min)
-        .clamp(cold_min + 1, 5);
-
-    let fmt_bound = |label: &str, min: u16, max: u16| {
-        if min == max {
-            format!("{min} {label}")
+    let profile = synthesize_profile(&all, window_count, revision)
+        .map_err(|m| fail(StatusCode::BAD_REQUEST, m))?;
+    let b = &profile.bounds;
+    let fmt_bound = |label: &str, key: &str| {
+        let bound = &b[key];
+        if bound.min == bound.max {
+            format!("{} {label}", bound.min)
         } else {
-            format!("{label} entre {min} e {max}")
+            format!("{label} entre {} e {}", bound.min, bound.max)
         }
     };
-
-    let effective_count = analysis.window.samples;
+    let effective_count = profile.analysis.window.samples;
     let text = format!(
-        "Gere {quantity} jogos; últimos {effective_count} concursos; {}; {}; {}; {}; {}; {}; {}; {}; {}; no máximo 14 dezenas em comum com qualquer concurso do histórico",
-        fmt_bound("quentes", hot_min, hot_max),
-        fmt_bound("neutras", neutral_min, neutral_max),
-        fmt_bound("frias", cold_min, cold_max),
-        fmt_bound("pares", evens_min, evens_max),
-        fmt_bound("primos", primes_min, primes_max),
-        fmt_bound("moldura", frame_min, frame_max),
-        fmt_bound("fibonacci", fib_min, fib_max),
-        fmt_bound("repetidas", rep_min, rep_max),
-        fmt_bound("soma", sum_min, sum_max),
+        "Gere {quantity} jogos; últimos {effective_count} concursos; {}; {}; {}; {}; {}; {}; {}; {}; {}; no máximo 13 dezenas em comum com qualquer concurso do histórico; no máximo 12 dezenas em comum entre jogos",
+        fmt_bound("quentes", "hot"),
+        fmt_bound("neutras", "neutral"),
+        fmt_bound("frias", "cold"),
+        fmt_bound("pares", "evens"),
+        fmt_bound("primos", "primes"),
+        fmt_bound("moldura", "frame"),
+        fmt_bound("fibonacci", "fibonacci"),
+        fmt_bound("repetidas", "repeated"),
+        fmt_bound("soma", "sum"),
     );
+    let oos_note = if profile.out_of_sample_targets > 0 {
+        format!(
+            " (Q/N/F calibrado fora da amostra em {} alvos sem viés in-sample)",
+            profile.out_of_sample_targets
+        )
+    } else {
+        " (Q/N/F equilibrado pela referência teórica)".into()
+    };
     let summary = format!(
-        "Síntese calculada combinando a janela recente ({} concursos: {} a {}) e o histórico geral ({} concursos, revisão {}): média da soma {:.1} (janela) vs {:.1} (geral), faixas modais ponderadas de pares ({evens_min}–{evens_max}), primos ({primes_min}–{primes_max}), moldura ({frame_min}–{frame_max}), fibonacci ({fib_min}–{fib_max}), repetidas ({rep_min}–{rep_max}) e equilíbrio térmico Q/N/F ({hot_min}–{hot_max} / {neutral_min}–{neutral_max} / {cold_min}–{cold_max}).",
-        analysis.window.samples,
-        analysis.window.first_contest.unwrap_or(0),
-        analysis.window.last_contest.unwrap_or(0),
-        analysis.historical_window.samples,
+        "Síntese calculada combinando a janela recente ({} concursos: {} a {}) e o histórico geral ({} concursos, revisão {}){oos_note}: média da soma {:.1} (janela) vs {:.1} (geral), faixas de pares ({}–{}), primos ({}–{}), moldura ({}–{}), fibonacci ({}–{}), repetidas ({}–{}), equilíbrio térmico Q/N/F ({}–{} / {}–{} / {}–{}), MCH ≤ 13 e diversificação ≤ 12 entre jogos.",
+        profile.analysis.window.samples,
+        profile.analysis.window.first_contest.unwrap_or(0),
+        profile.analysis.window.last_contest.unwrap_or(0),
+        profile.analysis.historical_window.samples,
         revision,
-        sel_sum,
-        hist_sum,
+        profile.sel_sum,
+        profile.hist_sum,
+        b["evens"].min,
+        b["evens"].max,
+        b["primes"].min,
+        b["primes"].max,
+        b["frame"].min,
+        b["frame"].max,
+        b["fibonacci"].min,
+        b["fibonacci"].max,
+        b["repeated"].min,
+        b["repeated"].max,
+        b["hot"].min,
+        b["hot"].max,
+        b["neutral"].min,
+        b["neutral"].max,
+        b["cold"].min,
+        b["cold"].max,
     );
     Ok(Json(Suggestion {
         text,
         summary,
-        window: analysis.window,
-        historical_window: analysis.historical_window,
+        window: profile.analysis.window,
+        historical_window: profile.analysis.historical_window,
     }))
 }
 
@@ -744,131 +990,27 @@ async fn palpite(
     body: Option<Json<PalpiteInput>>,
 ) -> Result<Json<PalpiteResponse>, Failure> {
     let input = body.map(|Json(v)| v).unwrap_or_default();
+    let max_hist_overlap = input.max_historical_overlap.unwrap_or(14).clamp(10, 14);
     let (revision, all) = e.storage.snapshot().await.map_err(|_| {
         fail(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Falha ao consultar histórico.",
         )
     })?;
-    if all.is_empty() {
-        return Err(fail(
-            StatusCode::BAD_REQUEST,
-            "Importe o histórico oficial antes de gerar um Palpite IA.",
-        ));
-    }
-    let query = WindowQuery {
-        window: Some("last".into()),
-        count: Some(30),
-        from: None,
-        to: None,
-    };
-    let analysis =
-        analytics::analyze(&all, &query, revision).map_err(|m| fail(StatusCode::BAD_REQUEST, m))?;
-    let find_metric = |agg: &analytics::Aggregate, key: &str| {
-        agg.metrics
-            .iter()
-            .find(|m| m.key == key)
-            .cloned()
-            .unwrap_or(analytics::Metric {
-                key: key.into(),
-                samples: 0,
-                mean: None,
-                min: None,
-                max: None,
-                modes: vec![],
-                distribution: vec![],
-            })
-    };
-    let (evens_min, evens_max) = top_interval(
-        &find_metric(&analysis.selected, "evens"),
-        &find_metric(&analysis.historical, "evens"),
-        2,
-        6,
-        8,
-    );
-    let (primes_min, primes_max) = top_interval(
-        &find_metric(&analysis.selected, "primes"),
-        &find_metric(&analysis.historical, "primes"),
-        3,
-        4,
-        6,
-    );
-    let (frame_min, frame_max) = top_interval(
-        &find_metric(&analysis.selected, "frame"),
-        &find_metric(&analysis.historical, "frame"),
-        2,
-        9,
-        11,
-    );
-    let (fib_min, fib_max) = top_interval(
-        &find_metric(&analysis.selected, "fibonacci"),
-        &find_metric(&analysis.historical, "fibonacci"),
-        3,
-        3,
-        5,
-    );
-    let (rep_min, rep_max) = top_interval(
-        &find_metric(&analysis.selected, "repeated"),
-        &find_metric(&analysis.historical, "repeated"),
-        3,
-        8,
-        10,
-    );
-    let sel_sum = find_metric(&analysis.selected, "sum").mean.unwrap_or(195.0);
-    let hist_sum = find_metric(&analysis.historical, "sum")
-        .mean
-        .unwrap_or(195.0);
-    let center_sum = (sel_sum * 0.65 + hist_sum * 0.35).round() as i32;
-    let sum_min = (center_sum - 18).clamp(165, 210) as u16;
-    let sum_max = (center_sum + 18).clamp(sum_min as i32 + 10, 230) as u16;
+    let profile = synthesize_profile(&all, 30, revision)
+        .map_err(|m| fail(StatusCode::BAD_REQUEST, m))?;
+    let strict_bounds = profile.bounds;
+    let analysis = profile.analysis;
 
-    let selected_draws: Vec<_> = all.values().rev().take(analysis.window.samples).collect();
-    let mut hot_total = 0usize;
-    let mut neutral_total = 0usize;
-    for d in &selected_draws {
-        for &n in &d.numbers {
-            match analysis.frequencies[usize::from(n - 1)].category {
-                Some("hot") => hot_total += 1,
-                Some("neutral") => neutral_total += 1,
-                _ => {}
-            }
-        }
-    }
-    let samples = selected_draws.len().max(1);
-    let hot_avg = (hot_total as f64 / samples as f64).round() as u16;
-    let neutral_avg = (neutral_total as f64 / samples as f64).round() as u16;
-    let hot_min = hot_avg.saturating_sub(1).clamp(4, 6);
-    let hot_max = (hot_avg + 1).clamp(hot_min + 1, 7);
-    let neutral_min = neutral_avg.saturating_sub(1).clamp(4, 6);
-    let neutral_max = (neutral_avg + 1).clamp(neutral_min + 1, 7);
-    let cold_min = 15u16.saturating_sub(hot_max + neutral_max).clamp(2, 4);
-    let cold_max = 15u16
-        .saturating_sub(hot_min + neutral_min)
-        .clamp(cold_min + 1, 5);
-
-    let mut strict_bounds = BTreeMap::new();
-    for (k, min, max) in [
-        ("evens", evens_min, evens_max),
-        ("primes", primes_min, primes_max),
-        ("frame", frame_min, frame_max),
-        ("fibonacci", fib_min, fib_max),
-        ("repeated", rep_min, rep_max),
-        ("sum", sum_min, sum_max),
-        ("hot", hot_min, hot_max),
-        ("neutral", neutral_min, neutral_max),
-        ("cold", cold_min, cold_max),
-    ] {
-        strict_bounds.insert(k.to_string(), Bound { min, max });
-    }
-
-    let excluded_masks: BTreeSet<u32> = input
+    let excluded_masks: Vec<u32> = input
         .exclude_games
         .iter()
         .filter(|g| g.len() == 15 && g.iter().all(|&n| (1..=25).contains(&n)))
         .map(|g| g.iter().fold(0u32, |m, n| m | (1 << (n - 1))))
         .collect();
-    let history_masks: BTreeSet<u32> = all
+    let history_masks: Vec<u32> = all
         .values()
+        .rev()
         .map(|d| d.numbers.iter().fold(0u32, |m, n| m | (1 << (n - 1))))
         .collect();
     let reference = all.values().next_back().cloned();
@@ -889,7 +1031,10 @@ async fn palpite(
         history_draws: vec![],
         rules: Rules {
             quantity: 1,
-            max_historical_overlap: 14,
+            numbers_per_game: 15,
+            max_historical_overlap: max_hist_overlap,
+            max_internal_overlap: Some(12),
+            cycle_missing_min: None,
             fixed: vec![],
             excluded: vec![],
             bounds: strict_bounds.clone(),
@@ -899,8 +1044,11 @@ async fn palpite(
         classes,
         reference,
         reference_selection: None,
+        cycle_missing: vec![],
+        selectivity: None,
+        estimated_total_cost_cents: 0,
     };
-
+    let fast = FastFilter::from_preview(&preview_ctx);
     let pool: Vec<u8> = (1..=25).collect();
     let space = choose(25, 15);
     let hash = seed(&preview_ctx.seed);
@@ -911,42 +1059,63 @@ async fn palpite(
     }
 
     let mut chosen: Option<Game> = None;
+    let mut relaxed: Option<Game> = None;
     let mut fallback: Option<Game> = None;
-    for _ in 0..50_000 {
-        let numbers: [u8; 15] = unrank(&pool, rank, 15).try_into().unwrap();
+    for _ in 0..80_000 {
+        let numbers = unrank(&pool, rank, 15);
         rank = (rank + step) % space;
-        let mask = numbers.iter().fold(0u32, |m, n| m | (1 << (n - 1)));
-        if history_masks.contains(&mask) || excluded_masks.contains(&mask) {
+        let mask = numbers.iter().fold(0u32, |m, &n| m | (1u32 << (n - 1)));
+        if excluded_masks.contains(&mask) {
             continue;
         }
-        let game = evaluate(numbers, &preview_ctx);
-        if fallback.is_none()
-            && game.indicators.evens >= 6
-            && game.indicators.evens <= 9
-            && game.indicators.sum >= 165
-            && game.indicators.sum <= 230
+        if history_masks
+            .iter()
+            .any(|&hm| (mask & hm).count_ones() > u32::from(max_hist_overlap))
         {
-            fallback = Some(game.clone());
+            continue;
         }
-        if strict_bounds.iter().all(|(k, b)| {
-            let v = value(&game, k);
-            v >= b.min && v <= b.max
-        }) {
-            chosen = Some(game);
-            break;
+        if fast.matches_mask(mask) {
+            let game = evaluate(&numbers, &preview_ctx);
+            if strict_bounds.iter().all(|(k, b)| {
+                let v = value(&game, k);
+                v >= b.min && v <= b.max
+            }) {
+                let diverse = excluded_masks
+                    .iter()
+                    .all(|&em| (mask & em).count_ones() <= 12);
+                if diverse {
+                    chosen = Some(game);
+                    break;
+                } else if relaxed.is_none() {
+                    relaxed = Some(game);
+                }
+            }
+        } else if fallback.is_none() {
+            let ev = (mask & EVENS_MASK).count_ones();
+            let s: u16 = numbers.iter().map(|&n| u16::from(n)).sum();
+            if (6..=9).contains(&ev) && (165..=230).contains(&s) {
+                fallback = Some(evaluate(&numbers, &preview_ctx));
+            }
         }
     }
 
+    let used_fallback = chosen.is_none() && relaxed.is_none();
     let game = chosen
+        .or(relaxed)
         .or(fallback)
-        .unwrap_or_else(|| evaluate(unrank(&pool, rank, 15).try_into().unwrap(), &preview_ctx));
+        .unwrap_or_else(|| evaluate(&unrank(&pool, rank, 15), &preview_ctx));
     let ind = &game.indicators;
     let rep_part = ind
         .repeated
         .map(|r| format!(", {r} repetidas do último concurso"))
         .unwrap_or_default();
+    let fallback_note = if used_fallback {
+        " Aviso: busca usou critérios alternativos mais amplos (fallback) por restrição momentânea."
+    } else {
+        ""
+    };
     let summary = format!(
-        "Palpite IA gerado com base nos últimos {} concursos (revisão {}): {} pares, {} primos, {} moldura, {} Fibonacci{}, soma {}, {}Q/{}N/{}F. Edite as dezenas livremente antes de adicionar; análise descritiva, sem alterar a probabilidade do sorteio.",
+        "Palpite IA gerado com calibração fora da amostra ({} concursos, revisão {}): {} pares, {} primos, {} moldura, {} Fibonacci{}, soma {}, {}Q/{}N/{}F.{fallback_note} Edite livremente; análise descritiva, sem alterar a probabilidade do sorteio.",
         analysis.window.samples,
         revision,
         ind.evens,
@@ -961,9 +1130,228 @@ async fn palpite(
     );
 
     Ok(Json(PalpiteResponse {
-        numbers: game.numbers.to_vec(),
+        numbers: game.numbers,
         summary,
         window: analysis.window,
+        used_fallback,
+    }))
+}
+
+async fn mch_stats(State(e): State<Engine>) -> Result<Json<analytics::MchStats>, Failure> {
+    let summary = e.storage.summary().await.map_err(|_| {
+        fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Falha ao consultar resumo do histórico.",
+        )
+    })?;
+    if let Some(cached) = e
+        .slot
+        .lock()
+        .unwrap()
+        .mch_cache
+        .clone()
+        .filter(|c| c.revision == summary.revision)
+    {
+        return Ok(Json(cached));
+    }
+    let (revision, all) = e.storage.snapshot().await.map_err(|_| {
+        fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Falha ao consultar histórico.",
+        )
+    })?;
+    let stats = tokio::task::spawn_blocking(move || analytics::compute_mch_stats(&all, revision))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "Falha ao calcular MCH."))?;
+    e.slot.lock().unwrap().mch_cache = Some(stats.clone());
+    Ok(Json(stats))
+}
+
+async fn list_strategies(State(e): State<Engine>) -> Result<Json<Vec<SavedStrategy>>, Failure> {
+    let rows = sqlx::query(
+        "SELECT id, name, text, created_at, updated_at FROM saved_strategies ORDER BY updated_at DESC, name ASC",
+    )
+    .fetch_all(&e.storage.pool)
+    .await
+    .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "Falha ao listar estratégias."))?;
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        out.push(SavedStrategy {
+            id: row.try_get("id").unwrap_or_default(),
+            name: row.try_get("name").unwrap_or_default(),
+            text: row.try_get("text").unwrap_or_default(),
+            created_at: row.try_get("created_at").unwrap_or_default(),
+            updated_at: row.try_get("updated_at").unwrap_or_default(),
+        });
+    }
+    Ok(Json(out))
+}
+
+async fn save_strategy(
+    State(e): State<Engine>,
+    Json(input): Json<SaveStrategyInput>,
+) -> Result<Json<SavedStrategy>, Failure> {
+    let name = input.name.trim();
+    let text = input.text.trim();
+    if name.is_empty() || name.len() > 80 || text.is_empty() || text.len() > 4000 {
+        return Err(fail(
+            StatusCode::BAD_REQUEST,
+            "Informe um nome (até 80 caracteres) e um texto de regras válido.",
+        ));
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO saved_strategies(id, name, text) VALUES(?, ?, ?)
+         ON CONFLICT(name) DO UPDATE SET text = excluded.text, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')",
+    )
+    .bind(&id)
+    .bind(name)
+    .bind(text)
+    .execute(&e.storage.pool)
+    .await
+    .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "Falha ao salvar estratégia."))?;
+    let row = sqlx::query(
+        "SELECT id, name, text, created_at, updated_at FROM saved_strategies WHERE name = ?",
+    )
+    .bind(name)
+    .fetch_one(&e.storage.pool)
+    .await
+    .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "Falha ao recuperar estratégia."))?;
+    Ok(Json(SavedStrategy {
+        id: row.try_get("id").unwrap_or_default(),
+        name: row.try_get("name").unwrap_or_default(),
+        text: row.try_get("text").unwrap_or_default(),
+        created_at: row.try_get("created_at").unwrap_or_default(),
+        updated_at: row.try_get("updated_at").unwrap_or_default(),
+    }))
+}
+
+async fn delete_strategy(
+    State(e): State<Engine>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, Failure> {
+    let res = sqlx::query("DELETE FROM saved_strategies WHERE id = ?")
+        .bind(&id)
+        .execute(&e.storage.pool)
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "Falha ao excluir estratégia."))?;
+    Ok(Json(serde_json::json!({ "deleted": res.rows_affected() > 0 })))
+}
+
+async fn build_wheel(
+    State(e): State<Engine>,
+    Json(input): Json<WheelInput>,
+) -> Result<Json<WheelResponse>, Failure> {
+    let mut pool: Vec<u8> = input
+        .numbers
+        .into_iter()
+        .filter(|n| (1..=25).contains(n))
+        .collect();
+    pool.sort_unstable();
+    pool.dedup();
+    if !(16..=20).contains(&pool.len()) {
+        return Err(fail(
+            StatusCode::BAD_REQUEST,
+            "Escolha entre 16 e 20 dezenas distintas para o fechamento.",
+        ));
+    }
+    if !(13..=14).contains(&input.guarantee) {
+        return Err(fail(
+            StatusCode::BAD_REQUEST,
+            "Escolha garantia de 13 ou 14 acertos.",
+        ));
+    }
+    let max_games = input.max_games.unwrap_or(200).clamp(1, 500);
+    let unit_price: i64 = sqlx::query_scalar(
+        "SELECT price_cents FROM bet_prices WHERE numbers_count = 15 AND effective_from <= date('now', '-3 hours') ORDER BY effective_from DESC LIMIT 1",
+    )
+    .fetch_optional(&e.storage.pool)
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or(350);
+
+    let guarantee = input.guarantee;
+    let pool_clone = pool.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let total = choose(pool_clone.len(), 15);
+        // Generate all 15-subsets of the pool as u32 bitmasks
+        let mut all_masks = Vec::with_capacity(total);
+        for rank in 0..total {
+            let comb_nums = unrank(&pool_clone, rank, 15);
+            let m = comb_nums.iter().fold(0u32, |acc, &n| acc | (1u32 << (n - 1)));
+            all_masks.push(m);
+        }
+        let mut covered = vec![false; total];
+        let mut remaining = total;
+        let mut chosen_masks: Vec<u32> = Vec::new();
+        let min_ov = u32::from(guarantee);
+        // Greedy covering set (deterministic)
+        while remaining > 0 && chosen_masks.len() < max_games {
+            let mut best_idx = 0usize;
+            let mut best_gain = 0usize;
+            // Sample candidates if total is very large (e.g. C(20,15)=15504)
+            let stride = (total / 400).max(1);
+            let mut idx = chosen_masks.len() % stride;
+            while idx < total {
+                if !covered[idx] {
+                    let cand = all_masks[idx];
+                    let mut gain = 0usize;
+                    for (j, &target) in all_masks.iter().enumerate() {
+                        if !covered[j] && (cand & target).count_ones() >= min_ov {
+                            gain += 1;
+                        }
+                    }
+                    if gain > best_gain {
+                        best_gain = gain;
+                        best_idx = idx;
+                    }
+                }
+                idx += stride;
+            }
+            if best_gain == 0 {
+                // Fallback: pick first uncovered
+                if let Some(first_uncovered) = covered.iter().position(|&c| !c) {
+                    best_idx = first_uncovered;
+                } else {
+                    break;
+                }
+            }
+            let picked = all_masks[best_idx];
+            chosen_masks.push(picked);
+            for (j, &target) in all_masks.iter().enumerate() {
+                if !covered[j] && (picked & target).count_ones() >= min_ov {
+                    covered[j] = true;
+                    remaining -= 1;
+                }
+            }
+        }
+        let mut games: Vec<Vec<u8>> = chosen_masks
+            .into_iter()
+            .map(|m| (1u8..=25).filter(|n| (m & (1u32 << (n - 1))) != 0).collect())
+            .collect();
+        games.sort_unstable();
+        let covered_subsets = total - remaining;
+        (total, covered_subsets, games)
+    })
+    .await
+    .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "Falha ao calcular fechamento."))?;
+
+    let (total_subsets, covered_subsets, games) = result;
+    let estimated_cost_cents = unit_price * games.len() as i64;
+    let coverage_pct = if total_subsets > 0 {
+        covered_subsets as f64 * 100.0 / total_subsets as f64
+    } else {
+        0.0
+    };
+    Ok(Json(WheelResponse {
+        pool,
+        guarantee,
+        total_subsets,
+        covered_subsets,
+        coverage_pct,
+        estimated_cost_cents,
+        games,
     }))
 }
 async fn preview(
@@ -1106,21 +1494,75 @@ async fn preview(
             rules.fixed.sort_unstable();
             rules.excluded.sort_unstable();
             selection.fixed = chosen;
-            if rules.fixed.len() > 15 {
-                issues.push(
-                    "As fixas informadas e o subconjunto automático ultrapassam 15 dezenas.".into(),
-                );
+            if rules.fixed.len() > usize::from(rules.numbers_per_game) {
+                issues.push(format!(
+                    "As fixas informadas e o subconjunto automático ultrapassam {} dezenas.",
+                    rules.numbers_per_game
+                ));
+            }
+        }
+    }
+    let cycle_missing: Vec<u8> = analysis
+        .cycles
+        .current
+        .as_ref()
+        .map(|c| c.missing.clone())
+        .unwrap_or_default();
+    if let Some(min_req) = rules.cycle_missing_min {
+        if cycle_missing.is_empty() {
+            // Cycle just closed; no missing numbers right now — treat as 0 required
+            rules.cycle_missing_min = None;
+        } else {
+            let effective = if min_req == 25 {
+                cycle_missing.len() as u8
+            } else {
+                min_req
+            };
+            if usize::from(effective) > cycle_missing.len() {
+                issues.push(format!(
+                    "O ciclo atual possui apenas {} dezenas faltantes ({:?}); ajuste o mínimo solicitado ({effective}).",
+                    cycle_missing.len(),
+                    cycle_missing
+                ));
+            } else {
+                rules.cycle_missing_min = Some(effective);
             }
         }
     }
     let mut labels = vec![
-        format!("{} jogos únicos de 15 dezenas", rules.quantity),
+        format!(
+            "{} jogos únicos de {} dezenas",
+            rules.quantity, rules.numbers_per_game
+        ),
         format!("Fixas: {:?}; excluídas: {:?}", rules.fixed, rules.excluded),
     ];
+    if let Some(ov) = rules.max_internal_overlap {
+        labels.push(format!("Diversificação: máximo {ov} em comum entre jogos"));
+    }
+    if let Some(cm) = rules.cycle_missing_min {
+        labels.push(format!("Ciclo atual: mínimo {cm} faltante(s)"));
+    }
     for (key, b) in &rules.bounds {
         labels.push(format!("{key}: {} a {}", b.min, b.max));
     }
-    let p = Preview {
+    let unit_price: i64 = sqlx::query_scalar(
+        "SELECT price_cents FROM bet_prices WHERE numbers_count = ? AND effective_from <= date('now', '-3 hours') ORDER BY effective_from DESC LIMIT 1",
+    )
+    .bind(i64::from(rules.numbers_per_game))
+    .fetch_optional(&e.storage.pool)
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or(match rules.numbers_per_game {
+        16 => 5_600,
+        17 => 47_600,
+        18 => 285_600,
+        19 => 1_356_600,
+        20 => 5_426_400,
+        _ => 350,
+    });
+    let estimated_total_cost_cents = unit_price.saturating_mul(rules.quantity as i64);
+    let mut p = Preview {
         id: uuid::Uuid::new_v4().to_string(),
         text: input.text,
         seed: seed_text,
@@ -1143,10 +1585,13 @@ async fn preview(
         classes,
         reference,
         reference_selection,
+        cycle_missing,
+        selectivity: None,
+        estimated_total_cost_cents,
     };
     // Verify each individual bound against available numbers and fixed selections.
     let available: Vec<u8> = (1..=25).filter(|n| !p.rules.excluded.contains(n)).collect();
-    let mut p = p;
+    let game_len = usize::from(p.rules.numbers_per_game);
     for (key, b) in &p.rules.bounds {
         if let Some(set) = set_for(key, &p.classes, p.reference.as_ref()) {
             let fixed_yes = p.rules.fixed.iter().filter(|n| set.contains(n)).count();
@@ -1158,7 +1603,7 @@ async fn preview(
                 .iter()
                 .filter(|n| !p.rules.fixed.contains(n) && !set.contains(n))
                 .count();
-            let slots = 15usize.saturating_sub(p.rules.fixed.len());
+            let slots = game_len.saturating_sub(p.rules.fixed.len());
             let low = fixed_yes + slots.saturating_sub(optional_no);
             let high = fixed_yes + slots.min(optional_yes);
             if usize::from(b.max) < low || usize::from(b.min) > high {
@@ -1167,6 +1612,9 @@ async fn preview(
                 ));
             }
         }
+    }
+    if p.issues.is_empty() && !all.is_empty() {
+        p.selectivity = Some(estimate_selectivity(&p, &all));
     }
     let mut s = e.slot.lock().unwrap();
     if s.run.as_ref().is_some_and(|r| r.state == "running") {
@@ -1178,6 +1626,309 @@ async fn preview(
     s.preview = Some(p.clone());
     Ok(Json(p))
 }
+
+const EVENS_MASK: u32 = (1 << 1)
+    | (1 << 3)
+    | (1 << 5)
+    | (1 << 7)
+    | (1 << 9)
+    | (1 << 11)
+    | (1 << 13)
+    | (1 << 15)
+    | (1 << 17)
+    | (1 << 19)
+    | (1 << 21)
+    | (1 << 23);
+const ODDS_MASK: u32 = ((1u32 << 25) - 1) ^ EVENS_MASK;
+const PRIMES_MASK: u32 = (1 << 1)
+    | (1 << 2)
+    | (1 << 4)
+    | (1 << 6)
+    | (1 << 10)
+    | (1 << 12)
+    | (1 << 16)
+    | (1 << 18)
+    | (1 << 22);
+const FRAME_MASK: u32 = (1 << 0)
+    | (1 << 1)
+    | (1 << 2)
+    | (1 << 3)
+    | (1 << 4)
+    | (1 << 5)
+    | (1 << 9)
+    | (1 << 10)
+    | (1 << 14)
+    | (1 << 15)
+    | (1 << 19)
+    | (1 << 20)
+    | (1 << 21)
+    | (1 << 22)
+    | (1 << 23)
+    | (1 << 24);
+const CORE_MASK: u32 = ((1u32 << 25) - 1) ^ FRAME_MASK;
+const FIBO_MASK: u32 = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 4) | (1 << 7) | (1 << 12) | (1 << 20);
+const MULT3_MASK: u32 =
+    (1 << 2) | (1 << 5) | (1 << 8) | (1 << 11) | (1 << 14) | (1 << 17) | (1 << 20) | (1 << 23);
+
+struct FastFilter {
+    mask_checks: Vec<(u32, u32, u32)>,
+    need_full_eval: bool,
+}
+
+impl FastFilter {
+    fn from_preview(p: &Preview) -> Self {
+        let mut mask_checks = Vec::new();
+        let mut need_full_eval = false;
+        let class_mask = |label: &str| -> u32 {
+            (0..25).fold(0u32, |m, i| {
+                if p.classes[i] == label {
+                    m | (1u32 << i)
+                } else {
+                    m
+                }
+            })
+        };
+        let ref_mask = p.reference.as_ref().map_or(0u32, |d| {
+            d.numbers.iter().fold(0u32, |m, &n| m | (1u32 << (n - 1)))
+        });
+        for (k, b) in &p.rules.bounds {
+            let m = match k.as_str() {
+                "evens" => Some(EVENS_MASK),
+                "odds" => Some(ODDS_MASK),
+                "primes" => Some(PRIMES_MASK),
+                "frame" => Some(FRAME_MASK),
+                "core" => Some(CORE_MASK),
+                "fibonacci" => Some(FIBO_MASK),
+                "multiples3" => Some(MULT3_MASK),
+                "hot" => Some(class_mask("hot")),
+                "neutral" => Some(class_mask("neutral")),
+                "cold" => Some(class_mask("cold")),
+                "repeated" => Some(ref_mask),
+                _ => {
+                    if let Some(r) = k.strip_prefix("row").and_then(|s| s.parse::<u32>().ok()) {
+                        Some(0b11111u32 << ((r - 1) * 5))
+                    } else if let Some(c) =
+                        k.strip_prefix("column").and_then(|s| s.parse::<u32>().ok())
+                    {
+                        let shift = c - 1;
+                        Some(
+                            (1 << shift)
+                                | (1 << (shift + 5))
+                                | (1 << (shift + 10))
+                                | (1 << (shift + 15))
+                                | (1 << (shift + 20)),
+                        )
+                    } else {
+                        None
+                    }
+                }
+            };
+            if let Some(mask) = m {
+                mask_checks.push((mask, u32::from(b.min), u32::from(b.max)));
+            } else {
+                need_full_eval = true;
+            }
+        }
+        if let Some(cm) = p.rules.cycle_missing_min {
+            let cyc_mask = p
+                .cycle_missing
+                .iter()
+                .fold(0u32, |m, &n| m | (1u32 << (n - 1)));
+            mask_checks.push((cyc_mask, u32::from(cm), 25));
+        }
+        Self {
+            mask_checks,
+            need_full_eval,
+        }
+    }
+
+    #[inline]
+    fn matches_mask(&self, mask: u32) -> bool {
+        self.mask_checks.iter().all(|&(m, lo, hi)| {
+            let c = (mask & m).count_ones();
+            c >= lo && c <= hi
+        })
+    }
+}
+
+fn estimate_selectivity(p: &Preview, all: &BTreeMap<i64, Draw>) -> Selectivity {
+    let draws: Vec<&Draw> = all.values().collect();
+    let total = draws.len();
+    let start = total.saturating_sub(500);
+    let mut recent_checked = 0usize;
+    let mut recent_matched = 0usize;
+    // Check structural filters (excluding hot/neutral/cold/fixed/excluded/cycle) on recent real draws
+    // + MCH against previous draws
+    let masks: Vec<u32> = draws
+        .iter()
+        .map(|d| d.numbers.iter().fold(0u32, |m, &n| m | (1u32 << (n - 1))))
+        .collect();
+    for i in start..total {
+        recent_checked += 1;
+        let prev = if i > 0 && draws[i - 1].contest + 1 == draws[i].contest {
+            Some(draws[i - 1])
+        } else {
+            None
+        };
+        let ind = analytics::indicators(draws[i], prev);
+        let bounds_ok = p.rules.bounds.iter().all(|(k, b)| {
+            let v = match k.as_str() {
+                "evens" => Some(ind.evens),
+                "odds" => Some(ind.odds),
+                "primes" => Some(ind.primes),
+                "frame" => Some(ind.frame),
+                "core" => Some(ind.core),
+                "fibonacci" => Some(ind.fibonacci),
+                "multiples3" => Some(ind.multiples3),
+                "sum" => Some(ind.sum),
+                "amplitude" => Some(ind.amplitude),
+                "longest_run" => Some(ind.longest_run),
+                "consecutive_pairs" => Some(ind.consecutive_pairs),
+                "repeated" => ind.repeated,
+                _ => {
+                    if let Some(r) = k.strip_prefix("row").and_then(|s| s.parse::<usize>().ok()) {
+                        Some(ind.rows[r - 1])
+                    } else if let Some(c) = k
+                        .strip_prefix("column")
+                        .and_then(|s| s.parse::<usize>().ok())
+                    {
+                        Some(ind.columns[c - 1])
+                    } else {
+                        None
+                    }
+                }
+            };
+            v.is_none_or(|val| val >= b.min && val <= b.max)
+        });
+        if !bounds_ok {
+            continue;
+        }
+        let m = masks[i];
+        let mch_ok = !masks[..i]
+            .iter()
+            .any(|&pm| (m & pm).count_ones() > u32::from(p.rules.max_historical_overlap));
+        if mch_ok {
+            recent_matched += 1;
+        }
+    }
+    // Fast Monte Carlo on actual valid search space (5,000 samples)
+    let pool: Vec<u8> = (1..=25)
+        .filter(|n| !p.rules.excluded.contains(n) && !p.rules.fixed.contains(n))
+        .collect();
+    let slots = usize::from(p.rules.numbers_per_game).saturating_sub(p.rules.fixed.len());
+    let space = choose(pool.len(), slots);
+    let fast = FastFilter::from_preview(p);
+    let rev_history: Vec<u32> = p.history_draws.iter().rev().map(|&(_, m)| m).collect();
+    let sample_n = space.min(5_000);
+    let mut passed = 0usize;
+    if sample_n > 0 {
+        let mut rank = seed(&p.seed) as usize % space;
+        let mut step = ((seed(&p.seed) >> 32) as usize % space).max(1);
+        while gcd(step, space) != 1 {
+            step += 1;
+        }
+        for _ in 0..sample_n {
+            let mut ns = p.rules.fixed.clone();
+            ns.extend(unrank(&pool, rank, slots));
+            rank = (rank + step) % space;
+            let mask = ns.iter().fold(0u32, |m, &n| m | (1u32 << (n - 1)));
+            if !fast.matches_mask(mask) {
+                continue;
+            }
+            if fast.need_full_eval {
+                ns.sort_unstable();
+                let g = evaluate(&ns, p);
+                if !p.rules.bounds.iter().all(|(k, b)| {
+                    let v = value(&g, k);
+                    v >= b.min && v <= b.max
+                }) {
+                    continue;
+                }
+            }
+            if p.rules.numbers_per_game == 15
+                && rev_history
+                    .iter()
+                    .any(|&hm| (mask & hm).count_ones() > u32::from(p.rules.max_historical_overlap))
+            {
+                continue;
+            }
+            passed += 1;
+        }
+    }
+    let recent_pct = if recent_checked > 0 {
+        recent_matched as f64 * 100.0 / recent_checked as f64
+    } else {
+        0.0
+    };
+    let estimated_space_pct = if sample_n > 0 {
+        passed as f64 * 100.0 / sample_n as f64
+    } else {
+        0.0
+    };
+    let warning = if estimated_space_pct < 1.0 || recent_pct < 2.0 {
+        Some(format!(
+            "Filtros muito restritivos: aderência estimada de {:.2}% no espaço de busca e {:.1}% nos últimos {} sorteios reais. A geração pode demorar ou entregar menos jogos que o solicitado.",
+            estimated_space_pct, recent_pct, recent_checked
+        ))
+    } else {
+        None
+    };
+    Selectivity {
+        recent_checked,
+        recent_matched,
+        recent_pct,
+        estimated_space_pct,
+        warning,
+    }
+}
+
+fn compute_batch_stats(games: &[Game]) -> Option<BatchStats> {
+    if games.is_empty() {
+        return None;
+    }
+    let masks: Vec<u32> = games
+        .iter()
+        .map(|g| g.numbers.iter().fold(0u32, |m, &n| m | (1u32 << (n - 1))))
+        .collect();
+    let mut number_counts = [0usize; 25];
+    for g in games {
+        for &n in &g.numbers {
+            number_counts[usize::from(n - 1)] += 1;
+        }
+    }
+    let covered_numbers = number_counts.iter().filter(|&&c| c > 0).count();
+    let mut sum_ov = 0usize;
+    let mut max_ov = 0u8;
+    let mut high_pairs = 0usize;
+    let mut total_pairs = 0usize;
+    // Cap pairwise check for huge batches (> 500) to keep O(1) latency
+    let limit = masks.len().min(500);
+    for i in 0..limit {
+        for j in (i + 1)..limit {
+            let ov = (masks[i] & masks[j]).count_ones() as u8;
+            sum_ov += usize::from(ov);
+            max_ov = max_ov.max(ov);
+            if ov >= 12 {
+                high_pairs += 1;
+            }
+            total_pairs += 1;
+        }
+    }
+    let avg_overlap = if total_pairs > 0 {
+        sum_ov as f64 / total_pairs as f64
+    } else {
+        0.0
+    };
+    Some(BatchStats {
+        avg_overlap,
+        max_overlap: max_ov,
+        high_overlap_pairs: high_pairs,
+        total_pairs,
+        covered_numbers,
+        number_counts,
+    })
+}
+
 fn set_for(key: &str, classes: &[String; 25], reference: Option<&Draw>) -> Option<Vec<u8>> {
     let values = (1..=25)
         .filter(|n| match key {
@@ -1187,6 +1938,7 @@ fn set_for(key: &str, classes: &[String; 25], reference: Option<&Draw>) -> Optio
             "frame" => *n <= 5 || *n >= 21 || n % 5 == 0 || n % 5 == 1,
             "core" => *n > 5 && *n < 21 && n % 5 != 0 && n % 5 != 1,
             "fibonacci" => [1, 2, 3, 5, 8, 13, 21].contains(n),
+            "multiples3" => n % 3 == 0,
             "hot" | "neutral" | "cold" => classes[(*n - 1) as usize] == key,
             "repeated" => reference.is_some_and(|d| d.numbers.contains(n)),
             _ => false,
@@ -1199,6 +1951,7 @@ fn set_for(key: &str, classes: &[String; 25], reference: Option<&Draw>) -> Optio
         "frame",
         "core",
         "fibonacci",
+        "multiples3",
         "hot",
         "neutral",
         "cold",
@@ -1207,16 +1960,91 @@ fn set_for(key: &str, classes: &[String; 25], reference: Option<&Draw>) -> Optio
     .contains(&key);
     supported.then_some(values)
 }
-fn evaluate(numbers: [u8; 15], p: &Preview) -> Game {
-    let draw = Draw {
-        draw_date: None,
-        contest: p.reference.as_ref().map_or(1, |d| d.contest + 1),
-        numbers,
-        prize_15_cents: None,
-        prize_14_cents: None,
-        prize_tiers: vec![],
+
+fn indicators_for_slice(contest: i64, numbers: &[u8], previous: Option<&Draw>) -> DrawIndicators {
+    let mut arr15 = [0u8; 15];
+    for (slot, &n) in arr15.iter_mut().zip(numbers.iter()) {
+        *slot = n;
+    }
+    let mut item = DrawIndicators {
+        contest,
+        numbers: arr15,
+        evens: 0,
+        odds: 0,
+        primes: 0,
+        frame: 0,
+        core: 0,
+        fibonacci: 0,
+        multiples3: 0,
+        sum: 0,
+        amplitude: numbers
+            .last()
+            .zip(numbers.first())
+            .map_or(0, |(hi, lo)| u16::from(hi.saturating_sub(*lo))),
+        max_gap: 0,
+        longest_run: 1,
+        consecutive_pairs: 0,
+        repeated: previous.map(|p| {
+            numbers
+                .iter()
+                .filter(|n| p.numbers.contains(n))
+                .count() as u16
+        }),
+        rows: [0; 5],
+        columns: [0; 5],
+        quadrants: [0; 4],
+        diagonals: [0; 2],
+        endings: [0; 10],
     };
-    let indicators = analytics::indicators(&draw, p.reference.as_ref());
+    for &n in numbers {
+        item.evens += u16::from(n % 2 == 0);
+        item.primes += u16::from([2, 3, 5, 7, 11, 13, 17, 19, 23].contains(&n));
+        item.frame += u16::from(n <= 5 || n >= 21 || n % 5 == 0 || n % 5 == 1);
+        item.fibonacci += u16::from([1, 2, 3, 5, 8, 13, 21].contains(&n));
+        item.multiples3 += u16::from(n % 3 == 0);
+        item.sum += u16::from(n);
+        let row = usize::from((n - 1) / 5);
+        let col = usize::from((n - 1) % 5);
+        item.rows[row] += 1;
+        item.columns[col] += 1;
+        if row <= 1 && col <= 1 {
+            item.quadrants[0] += 1;
+        } else if row <= 1 && col >= 3 {
+            item.quadrants[1] += 1;
+        } else if row >= 3 && col <= 1 {
+            item.quadrants[2] += 1;
+        } else if row >= 3 && col >= 3 {
+            item.quadrants[3] += 1;
+        }
+        if row == col {
+            item.diagonals[0] += 1;
+        }
+        if row + col == 4 {
+            item.diagonals[1] += 1;
+        }
+        item.endings[usize::from(n % 10)] += 1;
+    }
+    let total = numbers.len() as u16;
+    item.odds = total.saturating_sub(item.evens);
+    item.core = total.saturating_sub(item.frame);
+    let mut run = 1;
+    for pair in numbers.windows(2) {
+        let gap = u16::from(pair[1].saturating_sub(pair[0]));
+        item.max_gap = item.max_gap.max(gap);
+        if pair[1] == pair[0] + 1 {
+            run += 1;
+            item.consecutive_pairs += 1;
+        } else {
+            run = 1;
+        }
+        item.longest_run = item.longest_run.max(run);
+    }
+    item
+}
+
+fn evaluate(numbers: &[u8], p: &Preview) -> Game {
+    let contest = p.reference.as_ref().map_or(1, |d| d.contest + 1);
+    let indicators = indicators_for_slice(contest, numbers, p.reference.as_ref());
     let count = |key: &str| {
         numbers
             .iter()
@@ -1224,7 +2052,7 @@ fn evaluate(numbers: [u8; 15], p: &Preview) -> Game {
             .count() as u16
     };
     Game {
-        numbers,
+        numbers: numbers.to_vec(),
         indicators,
         hot: count("hot"),
         neutral: count("neutral"),
@@ -1243,7 +2071,9 @@ fn value(g: &Game, k: &str) -> u16 {
         "frame" => x.frame,
         "core" => x.core,
         "fibonacci" => x.fibonacci,
+        "multiples3" => x.multiples3,
         "sum" => x.sum,
+        "amplitude" => x.amplitude,
         "longest_run" => x.longest_run,
         "consecutive_pairs" => x.consecutive_pairs,
         "repeated" => x.repeated.unwrap_or(0),
@@ -1336,7 +2166,7 @@ async fn start(
     let pool: Vec<u8> = (1..=25)
         .filter(|n| !p.rules.excluded.contains(n) && !p.rules.fixed.contains(n))
         .collect();
-    let slots = 15 - p.rules.fixed.len();
+    let slots = usize::from(p.rules.numbers_per_game) - p.rules.fixed.len();
     let space = choose(pool.len(), slots);
     let id = uuid::Uuid::new_v4().to_string();
     s.stop = Arc::default();
@@ -1348,6 +2178,7 @@ async fn start(
         checked: 0,
         space,
         games: vec![],
+        batch_stats: None,
         message: "Gerando jogos…".into(),
     });
     drop(s);
@@ -1359,6 +2190,15 @@ async fn start(
         while gcd(step, space) != 1 {
             step += 1
         }
+        let fast = FastFilter::from_preview(&p);
+        let fixed_mask = p
+            .rules
+            .fixed
+            .iter()
+            .fold(0u32, |m, &n| m | (1u32 << (n - 1)));
+        let rev_history: Vec<(i64, u32)> = p.history_draws.iter().rev().copied().collect();
+        let enforce_mch = p.rules.numbers_per_game == 15;
+        let mut accepted_masks: Vec<u32> = Vec::with_capacity(p.rules.quantity);
         let mut checked = 0;
         let mut games = Vec::with_capacity(p.rules.quantity);
         let mut reason = "Universo disponível esgotado; as regras não permitem mais jogos.";
@@ -1371,32 +2211,58 @@ async fn start(
                 reason = "Limite de 30 segundos atingido; jogos parciais preservados.";
                 break;
             }
-            let mut ns = p.rules.fixed.clone();
-            ns.extend(unrank(&pool, rank, slots));
-            ns.sort_unstable();
-            let mut g = evaluate(ns.try_into().unwrap(), &p);
+            let picked = unrank(&pool, rank, slots);
             checked += 1;
             rank = (rank + step) % space;
-            if p.rules.bounds.iter().all(|(k, b)| {
-                let v = value(&g, k);
-                v >= b.min && v <= b.max
-            }) {
-                let mask = g.numbers.iter().fold(0u32, |m, n| m | 1 << (n - 1));
+            let mask = picked
+                .iter()
+                .fold(fixed_mask, |m, &n| m | (1u32 << (n - 1)));
+            // Fast bitmask rejection before building DrawIndicators
+            if !fast.matches_mask(mask) {
+                if checked % 4096 == 0
+                    && let Some(r) = e.slot.lock().unwrap().run.as_mut()
+                {
+                    r.checked = checked;
+                }
+                continue;
+            }
+            if let Some(max_int) = p.rules.max_internal_overlap
+                && accepted_masks
+                    .iter()
+                    .any(|&am| (mask & am).count_ones() > u32::from(max_int))
+            {
+                if checked % 4096 == 0
+                    && let Some(r) = e.slot.lock().unwrap().run.as_mut()
+                {
+                    r.checked = checked;
+                }
+                continue;
+            }
+            let mut ns = p.rules.fixed.clone();
+            ns.extend(picked);
+            ns.sort_unstable();
+            let mut g = evaluate(&ns, &p);
+            if !fast.need_full_eval
+                || p.rules.bounds.iter().all(|(k, b)| {
+                    let v = value(&g, k);
+                    v >= b.min && v <= b.max
+                })
+            {
                 let mut maximum = 0u8;
                 let mut best_contest = None;
                 let mut best_mask = 0u32;
-                for &(contest, historical) in p.history_draws.iter().rev() {
+                for &(contest, historical) in &rev_history {
                     let overlap = (mask & historical).count_ones() as u8;
                     if overlap > maximum {
                         maximum = overlap;
                         best_contest = Some(contest);
                         best_mask = historical;
-                        if maximum > p.rules.max_historical_overlap {
+                        if enforce_mch && maximum > p.rules.max_historical_overlap {
                             break;
                         }
                     }
                 }
-                if maximum > p.rules.max_historical_overlap {
+                if enforce_mch && maximum > p.rules.max_historical_overlap {
                     if checked % 2048 == 0
                         && let Some(r) = e.slot.lock().unwrap().run.as_mut()
                     {
@@ -1415,6 +2281,7 @@ async fn start(
                 } else {
                     vec![]
                 };
+                accepted_masks.push(mask);
                 games.push(g);
                 if games.len() == p.rules.quantity {
                     reason = "Quantidade solicitada gerada.";
@@ -1439,7 +2306,8 @@ async fn start(
                 "partial"
             }
             .into();
-            games.sort_unstable_by_key(|g| g.numbers);
+            games.sort_unstable_by(|a, b| a.numbers.cmp(&b.numbers));
+            r.batch_stats = compute_batch_stats(&games);
             r.games = games;
             r.message = reason.into();
         }
@@ -1492,6 +2360,12 @@ pub(crate) fn backtest_games(request: TrialRequest<'_>) -> Result<Trial, String>
             "Concurso imediatamente anterior ausente; filtro de repetidas não aferível.".into(),
         );
     }
+    let cycle_missing = a
+        .cycles
+        .current
+        .as_ref()
+        .map(|c| c.missing.clone())
+        .unwrap_or_default();
     let p = Preview {
         id: String::new(),
         text: String::new(),
@@ -1515,7 +2389,16 @@ pub(crate) fn backtest_games(request: TrialRequest<'_>) -> Result<Trial, String>
         classes: std::array::from_fn(|i| a.frequencies[i].category.unwrap_or("unavailable").into()),
         reference: reference.clone(),
         reference_selection: None,
+        cycle_missing,
+        selectivity: None,
+        estimated_total_cost_cents: 0,
     };
+    let fast = FastFilter::from_preview(&p);
+    let fixed_mask = rules
+        .fixed
+        .iter()
+        .fold(0u32, |m, &n| m | (1u32 << (n - 1)));
+    let rev_history: Vec<u32> = p.history_draws.iter().rev().map(|&(_, m)| m).collect();
     let pool: Vec<u8> = (1..=25)
         .filter(|n| !rules.fixed.contains(n) && !rules.excluded.contains(n))
         .collect();
@@ -1530,30 +2413,47 @@ pub(crate) fn backtest_games(request: TrialRequest<'_>) -> Result<Trial, String>
     let budget = space.min(100_000);
     let mut checked = 0;
     let mut games = Vec::with_capacity(rules.quantity);
+    let mut accepted_masks: Vec<u32> = Vec::with_capacity(rules.quantity);
     while checked < budget && games.len() < rules.quantity {
         if stop.load(Ordering::Relaxed) || Instant::now() >= deadline {
             return Err("Execução interrompida; alvo em processamento descartado.".into());
         }
-        let mut numbers = rules.fixed.clone();
-        numbers.extend(unrank(&pool, rank, slots));
-        numbers.sort_unstable();
-        let g = evaluate(numbers.try_into().unwrap(), &p);
+        let picked = unrank(&pool, rank, slots);
         checked += 1;
         rank = (rank + step) % space;
-        if !rules.bounds.iter().all(|(k, b)| {
-            let v = value(&g, k);
-            v >= b.min && v <= b.max
-        }) {
+        let mask = picked
+            .iter()
+            .fold(fixed_mask, |m, &n| m | (1u32 << (n - 1)));
+        if !fast.matches_mask(mask) {
             continue;
         }
-        let mask = g.numbers.iter().fold(0u32, |m, n| m | 1 << (n - 1));
-        if p.history_draws
-            .iter()
-            .any(|&(_, m)| (mask & m).count_ones() > u32::from(rules.max_historical_overlap))
+        if let Some(max_int) = rules.max_internal_overlap
+            && accepted_masks
+                .iter()
+                .any(|&am| (mask & am).count_ones() > u32::from(max_int))
         {
             continue;
         }
-        games.push(g.numbers);
+        if rev_history
+            .iter()
+            .any(|&m| (mask & m).count_ones() > u32::from(rules.max_historical_overlap))
+        {
+            continue;
+        }
+        let mut numbers = rules.fixed.clone();
+        numbers.extend(picked);
+        numbers.sort_unstable();
+        if fast.need_full_eval {
+            let g = evaluate(&numbers, &p);
+            if !rules.bounds.iter().all(|(k, b)| {
+                let v = value(&g, k);
+                v >= b.min && v <= b.max
+            }) {
+                continue;
+            }
+        }
+        accepted_masks.push(mask);
+        games.push(numbers.try_into().unwrap());
     }
     let reason = if games.len() == rules.quantity {
         "Quantidade solicitada gerada."

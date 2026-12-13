@@ -23,7 +23,7 @@ struct Engine {
 struct Slot {
     generation: u64,
     job: Option<Job>,
-    rows: Vec<(u32, u32)>,
+    rows: Vec<(u32, u32, Option<i64>, usize)>,
     cancel: Arc<AtomicBool>,
     key: String,
 }
@@ -46,6 +46,8 @@ struct Input {
     window: WindowQuery,
     k: usize,
     numbers: Option<Vec<u8>>,
+    sort: Option<String>,
+    min_count: Option<u32>,
 }
 #[derive(Deserialize)]
 struct Page {
@@ -56,6 +58,9 @@ struct Row {
     numbers: Vec<u8>,
     count: u32,
     percentage: f64,
+    last_contest: Option<i64>,
+    delay: usize,
+    lift: f64,
 }
 type Failure = (StatusCode, Json<serde_json::Value>);
 fn fail(status: StatusCode, message: impl Into<String>) -> Failure {
@@ -141,18 +146,26 @@ async fn page(
     }
     let s = e.slot.lock().unwrap();
     let samples = s.job.as_ref().map_or(0, |j| j.total);
+    let expected = s.job.as_ref().map_or(0.0, |j| j.expected);
     let rows: Vec<_> = s
         .rows
         .iter()
         .skip(p * 30)
         .take(30)
-        .map(|(m, c)| Row {
-            numbers: numbers(*m),
-            count: *c,
+        .map(|&(m, c, last_contest, delay)| Row {
+            numbers: numbers(m),
+            count: c,
             percentage: if samples == 0 {
                 0.0
             } else {
-                *c as f64 * 100.0 / samples as f64
+                c as f64 * 100.0 / samples as f64
+            },
+            last_contest,
+            delay,
+            lift: if expected > 1e-9 {
+                c as f64 / expected
+            } else {
+                0.0
             },
         })
         .collect();
@@ -198,7 +211,12 @@ async fn start(
         })
         .cloned()
         .collect();
-    let key = format!("{revision}:{:?}:{}:{specific:?}", q.window, q.k);
+    let sort_mode = q.sort.clone().unwrap_or_else(|| "count".into());
+    let min_count = q.min_count.unwrap_or(0);
+    let key = format!(
+        "{revision}:{:?}:{}:{specific:?}:{sort_mode}:{min_count}",
+        q.window, q.k
+    );
     let mut s = e.slot.lock().unwrap();
     if s.job.as_ref().is_some_and(|j| j.state == "running") {
         return Err(fail(
@@ -230,20 +248,21 @@ async fn start(
     });
     drop(s);
     tokio::task::spawn_blocking(move || {
-        let mut counts = vec![
-            0u32;
-            if specific.is_some() {
-                1
-            } else {
-                choose(25, q.k)
-            }
-        ];
+        let len = if specific.is_some() {
+            1
+        } else {
+            choose(25, q.k)
+        };
+        let mut counts = vec![0u32; len];
+        let mut last_idx = vec![u32::MAX; len];
+        let mut last_contest_arr = vec![0i64; len];
         let capacity = if specific.is_some() {
             0
         } else {
             choose(25, q.k).min(draws.len().saturating_mul(choose(15, q.k)))
         };
         let mut masks = Vec::with_capacity(capacity);
+        let total_draws = draws.len();
         for (i, d) in draws.iter().enumerate() {
             if stop.load(Ordering::Relaxed) {
                 break;
@@ -251,7 +270,9 @@ async fn start(
             if let Some(mask) = specific {
                 let dm = d.numbers.iter().fold(0u32, |m, n| m | 1 << (n - 1));
                 if dm & mask == mask {
-                    counts[0] += 1
+                    counts[0] += 1;
+                    last_idx[0] = i as u32;
+                    last_contest_arr[0] = d.contest;
                 }
             } else {
                 subsets(&d.numbers, q.k, |m| {
@@ -260,6 +281,8 @@ async fn start(
                         masks.push(m)
                     }
                     counts[ix] += 1;
+                    last_idx[ix] = i as u32;
+                    last_contest_arr[ix] = d.contest;
                 });
             }
             let mut s = e.slot.lock().unwrap();
@@ -270,16 +293,38 @@ async fn start(
                 j.processed = i + 1;
             }
         }
-        let mut rows: Vec<_> = if stop.load(Ordering::Relaxed) {
+        let mut rows: Vec<(u32, u32, Option<i64>, usize)> = if stop.load(Ordering::Relaxed) {
             Vec::new()
         } else if let Some(m) = specific {
-            vec![(m, counts[0])]
+            let lc = (counts[0] > 0).then_some(last_contest_arr[0]);
+            let delay = if counts[0] > 0 {
+                total_draws.saturating_sub(last_idx[0] as usize + 1)
+            } else {
+                total_draws
+            };
+            vec![(m, counts[0], lc, delay)]
         } else {
-            masks.into_iter().map(|m| (m, counts[index(m)])).collect()
+            masks
+                .into_iter()
+                .filter_map(|m| {
+                    let ix = index(m);
+                    let c = counts[ix];
+                    if c < min_count {
+                        return None;
+                    }
+                    let lc = Some(last_contest_arr[ix]);
+                    let delay = total_draws.saturating_sub(last_idx[ix] as usize + 1);
+                    Some((m, c, lc, delay))
+                })
+                .collect()
         };
-        // Stable ordering: occurrence descending, then the numbers lexicographically.
+        // Stable ordering by chosen mode, then lexicographically by numbers.
         rows.sort_unstable_by(|a, b| {
-            b.1.cmp(&a.1).then_with(|| {
+            let primary = match sort_mode.as_str() {
+                "delay" => b.3.cmp(&a.3).then_with(|| b.1.cmp(&a.1)),
+                _ => b.1.cmp(&a.1).then_with(|| a.3.cmp(&b.3)),
+            };
+            primary.then_with(|| {
                 let diff = a.0 ^ b.0;
                 if diff == 0 {
                     std::cmp::Ordering::Equal

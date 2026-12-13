@@ -34,9 +34,39 @@ CREATE TABLE IF NOT EXISTS bets (
     prize_cents INTEGER,
     hits INTEGER CHECK(hits BETWEEN 0 AND 15),
     checked_at TEXT,
+    origin_type TEXT,
+    strategy_name TEXT,
+    rules_summary TEXT,
     UNIQUE(contest, mask)
 );
 CREATE INDEX IF NOT EXISTS bets_contest ON bets(contest);
+
+CREATE TABLE IF NOT EXISTS saved_strategies (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+);
+
+CREATE TABLE IF NOT EXISTS saved_simulations (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    mode TEXT NOT NULL,
+    from_contest INTEGER NOT NULL,
+    to_contest INTEGER NOT NULL,
+    revision INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    total_games INTEGER NOT NULL,
+    compared INTEGER NOT NULL,
+    strategy_json TEXT NOT NULL,
+    baseline_json TEXT NOT NULL,
+    expected_json TEXT NOT NULL,
+    paid_cents INTEGER NOT NULL,
+    strategy_gain_cents INTEGER NOT NULL,
+    baseline_gain_cents INTEGER NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS bet_prices (
     effective_from TEXT NOT NULL,

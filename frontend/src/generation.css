@@ -44,7 +44,7 @@
 }
 .generation-body p {
   margin-bottom: 12px;
-  max-width: 75ch;
+  max-width: none;
 }
 .generation-body details {
   margin: 16px 0;
@@ -300,17 +300,13 @@
   color: var(--color-muted);
   font-size: 0.75rem;
 }
-.generation-overlap-control {
-  margin: 16px 0;
-}
-.generation-overlap-control select {
-  width: min(100%, 420px);
-}
-.generation-reproduction {
+.generation-reproduction,
+.generation-strategies {
   margin: 16px 0;
   font-size: 0.8125rem;
 }
-.generation-reproduction summary {
+.generation-reproduction summary,
+.generation-strategies summary {
   padding: 8px 0;
 }
 .generation-reproduction p {
@@ -477,5 +473,117 @@
   .caixa-ticket-controls {
     padding-right: 12px;
     padding-left: 12px;
+  }
+}
+.mch-overview {
+  margin-bottom: 20px;
+}
+.mch-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 16px 20px 8px;
+}
+.mch-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-elevated);
+  font-variant-numeric: tabular-nums;
+}
+.mch-card.is-max {
+  border-color: var(--color-primary);
+  background: var(--color-selected);
+}
+.mch-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mch-card-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+.mch-card.is-max .mch-card-label {
+  color: var(--color-text);
+}
+.mch-max-badge {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-primary);
+  color: var(--color-white);
+}
+.mch-card-pct {
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--color-text);
+}
+.mch-card.is-max .mch-card-pct {
+  color: var(--color-white);
+}
+.mch-card-count {
+  font-size: 0.75rem;
+  color: var(--color-muted);
+}
+.mch-footnote,
+.batch-health-note {
+  padding: 12px 20px 16px;
+  font-size: 0.75rem;
+  color: var(--color-muted);
+}
+.saved-strategies-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.saved-strategy-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.wheel-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(40px, 52px));
+  gap: 6px;
+  margin: 12px 0 16px;
+}
+.wheel-cell {
+  min-height: 36px;
+  border: 1px solid var(--color-control-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.wheel-cell.is-selected {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-white);
+  font-weight: 600;
+}
+.wheel-cell:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.wheel-output {
+  margin-top: 16px;
+  display: grid;
+  gap: 12px;
+}
+@media (max-width: 640px) {
+  .mch-cards {
+    grid-template-columns: 1fr;
   }
 }

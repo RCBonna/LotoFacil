@@ -12,6 +12,7 @@ interface Rules {
 interface Review {
   id: string;
   text: string;
+  mode?: string;
   seed: string;
   from: number;
   to: number;
@@ -23,6 +24,24 @@ interface Review {
   issues: string[];
   algorithm: string;
   baseline_algorithm: string;
+}
+interface SavedSimulation {
+  id: string;
+  name: string;
+  created_at: string;
+  mode: string;
+  from_contest: number;
+  to_contest: number;
+  revision: number;
+  text: string;
+  total_games: number;
+  compared: number;
+  strategy: number[];
+  baseline: number[];
+  expected: number[];
+  paid_cents: number;
+  strategy_gain_cents: number;
+  baseline_gain_cents: number;
 }
 interface Target {
   contest: number;
@@ -55,9 +74,16 @@ interface Run {
   total_games: number;
   strategy: number[];
   baseline: number[];
+  expected?: number[];
+  paid_cents?: number;
+  strategy_gain_cents?: number;
+  baseline_gain_cents?: number;
+  expected_gain_cents?: number;
   rows: Target[];
   message: string;
 }
+const money = (cents: number) =>
+  (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const integer = (n: number) => n.toLocaleString('pt-BR');
 const decimal = (n: number) =>
   n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -98,11 +124,15 @@ function save(content: string, type: string, filename: string) {
 export function Simulations({ connection }: { connection: Connection }) {
   const latest = connection.summary?.last_contest ?? 1;
   const [text, setText] = useState(example);
+  const [mode, setMode] = useState<'fixed' | 'adaptive'>('fixed');
   const [from, setFrom] = useState(String(Math.max(2, latest - 9)));
   const [to, setTo] = useState(String(latest));
   const [seed, setSeed] = useState('');
   const [review, setReview] = useState<Review | null>(null);
   const [run, setRun] = useState<Run | null>(null);
+  const [savedSims, setSavedSims] = useState<SavedSimulation[]>([]);
+  const [saveName, setSaveName] = useState('');
+  const [saveNotice, setSaveNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [epoch, setEpoch] = useState(0);
@@ -126,7 +156,14 @@ export function Simulations({ connection }: { connection: Connection }) {
         }
       }
     }
-    if (online) void poll();
+    if (online) {
+      void poll();
+      void request<SavedSimulation[]>('/simulations/saved')
+        .then((rows) => {
+          if (!disposed) setSavedSims(rows);
+        })
+        .catch(() => {});
+    }
     return () => {
       disposed = true;
       clearTimeout(timer);
@@ -154,7 +191,7 @@ export function Simulations({ connection }: { connection: Connection }) {
         await request<Review>('/simulations/preview', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text, seed, from: Number(from), to: Number(to) }),
+          body: JSON.stringify({ text, seed, from: Number(from), to: Number(to), mode }),
         })
       );
     } catch (e) {
@@ -180,6 +217,34 @@ export function Simulations({ connection }: { connection: Connection }) {
       setError(e instanceof Error ? e.message : 'Falha ao iniciar.');
     } finally {
       setBusy(false);
+    }
+  }
+  async function saveSimulation() {
+    if (!saveName.trim()) return;
+    setBusy(true);
+    setError('');
+    setSaveNotice('');
+    try {
+      await request('/simulations/saved', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: saveName.trim() }),
+      });
+      setSaveName('');
+      setSaveNotice('Simulação salva para comparação A/B.');
+      setSavedSims(await request<SavedSimulation[]>('/simulations/saved'));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao salvar simulação.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function deleteSavedSimulation(id: string) {
+    try {
+      await request(`/simulations/saved/${id}/delete`, { method: 'POST' });
+      setSavedSims(await request<SavedSimulation[]>('/simulations/saved'));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao excluir simulação.');
     }
   }
   async function cancel() {
@@ -279,6 +344,7 @@ export function Simulations({ connection }: { connection: Connection }) {
             <th>Estratégia (%)</th>
             <th>Aleatório</th>
             <th>Aleatório (%)</th>
+            <th>Esperado (Hipergeom.)</th>
           </tr>
         </thead>
         <tbody>
@@ -289,6 +355,7 @@ export function Simulations({ connection }: { connection: Connection }) {
               <td>{run?.total_games ? decimal((run.strategy[k] * 100) / run.total_games) : '—'}</td>
               <td>{integer(run?.baseline[k] ?? 0)}</td>
               <td>{run?.total_games ? decimal((run.baseline[k] * 100) / run.total_games) : '—'}</td>
+              <td>{run?.expected ? decimal(run.expected[k] ?? 0) : '—'}</td>
             </tr>
           ))}
         </tbody>
@@ -318,6 +385,20 @@ export function Simulations({ connection }: { connection: Connection }) {
           />
         </label>
         <div className="analysis-filters simulation-fields">
+          <label className="filter-field">
+            Modo da Simulação
+            <select
+              value={mode}
+              disabled={busy || running}
+              onChange={(e) => {
+                setMode(e.target.value as 'fixed' | 'adaptive');
+                edit();
+              }}
+            >
+              <option value="fixed">Regras Fixas (texto)</option>
+              <option value="adaptive">Walk-Forward Adaptativo (Análise × Estatísticas)</option>
+            </select>
+          </label>
           <label className="filter-field">
             Primeiro Concurso Alvo
             <input
@@ -412,8 +493,14 @@ export function Simulations({ connection }: { connection: Connection }) {
               Semente: <code>{review.seed}</code>
             </p>
             <p>
-              Limites: 100 alvos, 1.000 jogos por alvo, 100.000 candidatos por alvo e 30 segundos
-              totais. Alvos sem treino/repetição aferível são ignorados e identificados.
+              Limites: 250 alvos, 1.000 jogos por alvo, 100.000 candidatos por alvo e 45 segundos
+              totais. Modo:{' '}
+              <strong>
+                {review.mode === 'adaptive'
+                  ? 'Walk-Forward Adaptativo (recalcula faixas em ..alvo)'
+                  : 'Regras Fixas'}
+              </strong>
+              . Alvos sem treino/repetição aferível são ignorados e identificados.
             </p>
             {review.issues.length > 0 && (
               <div role="alert">
@@ -488,6 +575,38 @@ export function Simulations({ connection }: { connection: Connection }) {
               estratégia {mean(run.strategy, run.total_games)} / aleatório{' '}
               {mean(run.baseline, run.total_games)}.
             </p>
+            {(run.paid_cents ?? 0) > 0 && (
+              <p>
+                <strong>ROI retrospectivo (15 dezenas):</strong> custo {money(run.paid_cents ?? 0)}{' '}
+                · retorno estratégia {money(run.strategy_gain_cents ?? 0)} (
+                {decimal(((run.strategy_gain_cents ?? 0) * 100) / (run.paid_cents || 1))}%) ·
+                retorno aleatório {money(run.baseline_gain_cents ?? 0)} (
+                {decimal(((run.baseline_gain_cents ?? 0) * 100) / (run.paid_cents || 1))}%) ·
+                esperado teórico {money(run.expected_gain_cents ?? 0)}.
+              </p>
+            )}
+            {!running && run.rows.length > 0 && (
+              <div className="analysis-filters">
+                <label className="filter-field">
+                  Salvar para Comparação A/B
+                  <input
+                    maxLength={80}
+                    value={saveName}
+                    onChange={(e) => setSaveName(e.target.value)}
+                    placeholder="Ex.: Pares 7-8 + MCH 13"
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={busy || !saveName.trim()}
+                  onClick={() => void saveSimulation()}
+                >
+                  Salvar Simulação
+                </button>
+                {saveNotice && <span role="status">{saveNotice}</span>}
+              </div>
+            )}
             <p>
               Revisão {run.review.revision} · {run.review.algorithm} · semente{' '}
               <code>{run.review.seed}</code>
@@ -642,6 +761,64 @@ export function Simulations({ connection }: { connection: Connection }) {
           filtros. Escolher regras depois de ver os resultados pode favorecer conclusões enganosas.
         </p>
       </details>
+      {savedSims.length > 0 && (
+        <section className="analysis-section spaced-section" aria-labelledby="saved-sims-heading">
+          <div className="analysis-section-heading">
+            <div>
+              <h2 id="saved-sims-heading">Simulações Salvas (Comparação A/B)</h2>
+              <p>Experimentos gravados no SQLite para comparar estratégias lado a lado.</p>
+            </div>
+          </div>
+          <div className="combo-table" role="region" tabIndex={0} aria-label="Simulações salvas">
+            <table>
+              <thead>
+                <tr>
+                  <th>Nome</th>
+                  <th>Modo</th>
+                  <th>Alvos</th>
+                  <th>Jogos</th>
+                  <th>11+ Estrat.</th>
+                  <th>11+ Aleat.</th>
+                  <th>11+ Esper.</th>
+                  <th>ROI Estrat.</th>
+                  <th>Ação</th>
+                </tr>
+              </thead>
+              <tbody>
+                {savedSims.map((s) => {
+                  const s11 = s.strategy.slice(11).reduce((a, b) => a + b, 0);
+                  const b11 = s.baseline.slice(11).reduce((a, b) => a + b, 0);
+                  const e11 = s.expected.slice(11).reduce((a, b) => a + b, 0);
+                  const roi = s.paid_cents > 0 ? (s.strategy_gain_cents * 100) / s.paid_cents : 0;
+                  return (
+                    <tr key={s.id}>
+                      <th scope="row">{s.name}</th>
+                      <td>{s.mode === 'adaptive' ? 'Adaptativo' : 'Fixo'}</td>
+                      <td>
+                        {s.from_contest}–{s.to_contest}
+                      </td>
+                      <td>{integer(s.total_games)}</td>
+                      <td>{integer(s11)}</td>
+                      <td>{integer(b11)}</td>
+                      <td>{decimal(e11)}</td>
+                      <td>{decimal(roi)}%</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          onClick={() => void deleteSavedSimulation(s.id)}
+                        >
+                          Excluir
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

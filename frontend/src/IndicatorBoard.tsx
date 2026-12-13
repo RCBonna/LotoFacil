@@ -14,12 +14,46 @@ function members(key: string): number[] | null {
       return all.filter((n) => n > 5 && n < 21 && n % 5 !== 0 && n % 5 !== 1);
     case 'fibonacci':
       return [1, 2, 3, 5, 8, 13, 21];
-    default:
+    case 'multiples3':
+      return all.filter((n) => n % 3 === 0);
+    case 'quad-0':
+      return [1, 2, 6, 7];
+    case 'quad-1':
+      return [4, 5, 9, 10];
+    case 'quad-2':
+      return [16, 17, 21, 22];
+    case 'quad-3':
+      return [19, 20, 24, 25];
+    case 'diag-0':
+      return [1, 7, 13, 19, 25];
+    case 'diag-1':
+      return [5, 9, 13, 17, 21];
+    default: {
+      const rowMatch = /^rows-(\d)$/.exec(key);
+      if (rowMatch) {
+        const row = Number(rowMatch[1]);
+        return all.filter((n) => Math.floor((n - 1) / 5) === row);
+      }
+      const colMatch = /^columns-(\d)$/.exec(key);
+      if (colMatch) {
+        const col = Number(colMatch[1]);
+        return all.filter((n) => (n - 1) % 5 === col);
+      }
+      const endMatch = /^end-(\d)$/.exec(key);
+      if (endMatch) {
+        const end = Number(endMatch[1]);
+        return all.filter((n) => n % 10 === end);
+      }
       return null;
+    }
   }
 }
 const explanations: Record<string, string> = {
   sum: 'A soma usa as 15 dezenas de cada concurso; não define um grupo fixo.',
+  amplitude:
+    'A amplitude (maior menos menor dezena) depende de cada concurso; não define um grupo fixo.',
+  max_gap:
+    'O maior salto entre dezenas consecutivas depende de cada concurso; não define um grupo fixo.',
   longest_run: 'A maior sequência depende das dezenas de cada concurso; não define um grupo fixo.',
   consecutive_pairs:
     'Os pares consecutivos variam conforme as dezenas sorteadas; não definem um grupo fixo.',
@@ -31,11 +65,13 @@ export function IndicatorBoard({
   title,
   metricKey,
   label,
+  note,
 }: {
   id: string;
   title: string;
   metricKey: string;
   label: string;
+  note?: string;
 }) {
   const numbers = members(metricKey);
   const digits = (values: number[]) => values.map((n) => String(n).padStart(2, '0')).join(', ');
@@ -65,7 +101,8 @@ export function IndicatorBoard({
       </LotterySlip>
       <p className="indicator-board-note">
         {numbers
-          ? 'Dezenas que pertencem ao indicador no volante completo. Esta composição não representa a média, uma faixa da distribuição ou um jogo sorteado.'
+          ? (note ??
+            'Dezenas que pertencem ao indicador no volante completo. Esta composição não representa a média, uma faixa da distribuição ou um jogo sorteado.')
           : (explanations[metricKey] ?? 'Este indicador não possui um conjunto fixo de dezenas.')}
       </p>
       {!numbers && (

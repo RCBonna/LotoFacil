@@ -73,6 +73,12 @@ pub struct Report {
     pub added: usize,
     #[serde(default)]
     pub bets_checked: usize,
+    #[serde(default)]
+    pub bets_winning: usize,
+    #[serde(default)]
+    pub bets_gain_cents: i64,
+    #[serde(default)]
+    pub settled_contests: Vec<i64>,
     pub issues: Vec<Issue>,
     pub issues_truncated: bool,
 }

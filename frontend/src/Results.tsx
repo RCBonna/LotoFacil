@@ -455,8 +455,11 @@ export function Results({
                 </dl>
                 {job.state === 'completed' && !!job.report.bets_checked && (
                   <p role="status">
-                    {number(job.report.bets_checked)} apostas conferidas. Consulte os acertos em
-                    Minhas Apostas.
+                    {number(job.report.bets_checked)} apostas conferidas
+                    {job.report.bets_winning
+                      ? ` · ${number(job.report.bets_winning)} premiada(s) (${((job.report.bets_gain_cents ?? 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })})`
+                      : ' · nenhuma premiada'}
+                    . Consulte os detalhes em Minhas Apostas.
                   </p>
                 )}
                 {!!job.report.dates_completed && (

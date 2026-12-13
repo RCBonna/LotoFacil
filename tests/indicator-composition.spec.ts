@@ -50,6 +50,43 @@ for (const width of [390, 768, 1440])
     await expect(board.locator('.is-indicator-number')).toHaveCount(9);
     await page.getByRole('combobox', { name: 'Indicador', exact: true }).selectOption('frame');
     await expect(distribution.locator('.is-indicator-number')).toHaveCount(16);
+    const positions = page.getByRole('region', { name: 'Distribuição no Volante', exact: true });
+    const positionBoard = page.locator('#positions-composition');
+    await expect(positions.getByRole('button', { name: 'Linha 1', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(await positionBoard.locator('.is-indicator-number').allTextContents()).toEqual([
+      '01',
+      '02',
+      '03',
+      '04',
+      '05',
+    ]);
+    await positions.getByRole('button', { name: 'Linha 3', exact: true }).click();
+    await expect(positions.getByRole('button', { name: 'Linha 3', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(await positionBoard.locator('.is-indicator-number').allTextContents()).toEqual([
+      '11',
+      '12',
+      '13',
+      '14',
+      '15',
+    ]);
+    await positions.getByRole('button', { name: 'Coluna 2', exact: true }).click();
+    await expect(positions.getByRole('button', { name: 'Coluna 2', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(await positionBoard.locator('.is-indicator-number').allTextContents()).toEqual([
+      '02',
+      '07',
+      '12',
+      '17',
+      '22',
+    ]);
     const axe = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
       .analyze();

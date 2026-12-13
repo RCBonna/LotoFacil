@@ -41,21 +41,38 @@ export interface Bucket {
   value: number;
   count: number;
   percentage: number;
+  theoretical_percentage?: number | null;
+  z_score?: number | null;
 }
 export interface Metric {
   key: string;
   samples: number;
   mean: number | null;
+  theoretical_mean?: number | null;
   min: number | null;
   max: number | null;
   modes: number[];
   distribution: Bucket[];
+}
+export interface LineExtremes {
+  zero_rows: number;
+  zero_rows_pct: number;
+  full_rows: number;
+  full_rows_pct: number;
+  zero_columns: number;
+  zero_columns_pct: number;
+  full_columns: number;
+  full_columns_pct: number;
 }
 export interface Aggregate {
   samples: number;
   metrics: Metric[];
   rows: Metric[];
   columns: Metric[];
+  quadrants?: Metric[];
+  diagonals?: Metric[];
+  endings?: Metric[];
+  line_extremes?: LineExtremes;
 }
 export interface Frequency {
   number: number;
@@ -64,9 +81,13 @@ export interface Frequency {
   historical_count: number;
   historical_percentage: number;
   delta_pp: number;
+  z_score?: number;
   last_seen: number | null;
   delay: number | null;
   observed_delay: number;
+  avg_delay?: number;
+  max_delay?: number;
+  max_delay_contest?: number | null;
   category: 'hot' | 'neutral' | 'cold' | null;
 }
 export interface DrawIndicators extends Draw {
@@ -76,12 +97,35 @@ export interface DrawIndicators extends Draw {
   frame: number;
   core: number;
   fibonacci: number;
+  multiples3?: number;
   sum: number;
+  amplitude?: number;
+  max_gap?: number;
   longest_run: number;
   consecutive_pairs: number;
   repeated: number | null;
   rows: number[];
   columns: number[];
+  quadrants?: number[];
+  diagonals?: number[];
+  endings?: number[];
+}
+export interface MchBucket {
+  mch: number;
+  count: number;
+  percentage: number;
+  is_max: boolean;
+}
+export interface MchStats {
+  revision: number;
+  total_draws: number;
+  compared_draws: number;
+  buckets: MchBucket[];
+  below_12_count: number;
+  below_12_pct: number;
+  mch_15_count: number;
+  recent_compared: number;
+  recent_buckets: MchBucket[];
 }
 export interface CycleNumberSeen {
   number: number;
@@ -135,6 +179,9 @@ export interface Report {
   conflicts: number;
   added: number;
   bets_checked?: number;
+  bets_winning?: number;
+  bets_gain_cents?: number;
+  settled_contests?: number[];
   issues: { row: number | null; contest: number | null; message: string }[];
   issues_truncated: boolean;
 }

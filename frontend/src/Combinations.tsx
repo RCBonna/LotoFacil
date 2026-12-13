@@ -16,7 +16,14 @@ interface Job {
 }
 interface Result {
   job: Job | null;
-  rows: { numbers: number[]; count: number; percentage: number }[];
+  rows: {
+    numbers: number[];
+    count: number;
+    percentage: number;
+    last_contest?: number | null;
+    delay?: number;
+    lift?: number;
+  }[];
   page: number;
   has_more: boolean;
 }
@@ -30,6 +37,7 @@ export function Combinations({ connection }: { connection: Connection }) {
   const [to, setTo] = useState(String(connection.summary?.last_contest ?? 1));
   const [k, setK] = useState(2);
   const [kind, setKind] = useState('ranking');
+  const [sort, setSort] = useState<'count' | 'delay'>('count');
   const [numbers, setNumbers] = useState('');
   const [data, setData] = useState<Result | null>(null);
   const [page, setPage] = useState(0);
@@ -83,6 +91,7 @@ export function Combinations({ connection }: { connection: Connection }) {
               : {}),
           k,
           numbers: ns,
+          sort: kind === 'ranking' ? sort : undefined,
         }),
       });
       setPage(0);
@@ -170,6 +179,19 @@ export function Combinations({ connection }: { connection: Connection }) {
             <option value="specific">Grupo Específico</option>
           </select>
         </label>
+        {kind === 'ranking' && (
+          <label className="filter-field">
+            Ordenação
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as 'count' | 'delay')}
+              disabled={running}
+            >
+              <option value="count">Mais Frequentes</option>
+              <option value="delay">Maior Atraso</option>
+            </select>
+          </label>
+        )}
         {kind === 'specific' && (
           <label className="filter-field combo-numbers">
             Dezenas Separadas por Espaço
@@ -239,13 +261,21 @@ export function Combinations({ connection }: { connection: Connection }) {
                   {fmt(data.job.groups)} {data.job.groups === 1 ? 'grupo' : 'grupos'}
                 </span>
               </div>
-              <div className="combo-table">
+              <div
+                className="combo-table"
+                role="region"
+                tabIndex={0}
+                aria-label="Grupos encontrados, tabela com rolagem horizontal"
+              >
                 <table>
                   <thead>
                     <tr>
                       <th>Grupo</th>
                       <th>Ocorrências</th>
                       <th>Por Concurso</th>
+                      <th>Lift (Obs/Esp)</th>
+                      <th>Último</th>
+                      <th>Atraso</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -254,6 +284,9 @@ export function Combinations({ connection }: { connection: Connection }) {
                         <td>{r.numbers.map((n) => String(n).padStart(2, '0')).join(' · ')}</td>
                         <td>{fmt(r.count)}</td>
                         <td>{percent(r.percentage)}%</td>
+                        <td>{r.lift != null ? `${percent(r.lift)}×` : '—'}</td>
+                        <td>{r.last_contest ?? '—'}</td>
+                        <td>{r.delay ?? '—'}</td>
                       </tr>
                     ))}
                   </tbody>

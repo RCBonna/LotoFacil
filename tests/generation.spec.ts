@@ -6,6 +6,12 @@ for (const width of [390, 768, 1440])
     await page.setViewportSize({ width, height: 900 });
     await page.goto('http://127.0.0.1:4780/');
     await page.getByRole('button', { name: 'Gerar Jogos', exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: /Coincidência Histórica Máxima \(MCH\)/ })
+    ).toBeVisible();
+    await expect(page.locator('.mch-card')).toHaveCount(3);
+    await expect(page.locator('.mch-card.is-max')).toHaveCount(1);
+    await expect(page.locator('.mch-card.is-max')).toContainText('Maior %');
     await expect(page.locator('.generation-examples button[aria-pressed="true"]')).toHaveCount(0);
     await expect(page.locator('.generation-examples button').first()).toHaveText(
       'Análise × Estatísticas'
@@ -100,14 +106,9 @@ for (const width of [390, 768, 1440])
     await page.screenshot({ path: `.local/qa/generation-${width}.png` });
     for (const change of ['seed', 'example']) {
       if (change === 'seed') await page.getByLabel('Semente Opcional').fill('nova-semente');
-      else await page.getByRole('button', { name: 'Fibonacci e Soma', exact: true }).click();
+      else await page.getByRole('button', { name: 'Pares e Histórico', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Confira as Regras' })).toHaveCount(0);
       await expect(page.getByRole('heading', { name: 'Jogos Gerados' })).toHaveCount(0);
-      if (change === 'example') {
-        await page
-          .getByRole('combobox', { name: 'Coincidência Histórica Máxima', exact: true })
-          .selectOption('13');
-      }
       await page.getByRole('button', { name: 'Interpretar Texto', exact: true }).click();
       if (change === 'example') {
         await expect(page.getByText(/Coincidência histórica: no máximo/)).toContainText(
@@ -130,21 +131,10 @@ for (const width of [390, 768, 1440])
     await expect(
       page.getByRole('button', { name: 'Análise × Estatísticas', exact: true })
     ).toHaveAttribute('aria-pressed', 'true');
-    await page
-      .getByRole('combobox', { name: 'Coincidência Histórica Máxima', exact: true })
-      .selectOption('13');
     const savedText = await page.getByLabel('Descreva os Jogos').inputValue();
     await page.getByRole('button', { name: 'Resultados', exact: true }).click();
     await page.getByRole('button', { name: 'Gerar Jogos', exact: true }).click();
     await expect(page.getByLabel('Descreva os Jogos')).toHaveValue(savedText);
-    await expect(
-      page.getByRole('combobox', { name: 'Coincidência Histórica Máxima', exact: true })
-    ).toHaveValue('13');
-    await expect(page.locator('.generation-examples button[aria-pressed="true"]')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Análise × Estatísticas', exact: true }).click();
-    await expect(
-      page.getByRole('button', { name: 'Análise × Estatísticas', exact: true })
-    ).toHaveAttribute('aria-pressed', 'true');
     await page.reload();
     await page.getByRole('button', { name: 'Gerar Jogos', exact: true }).click();
     await expect(

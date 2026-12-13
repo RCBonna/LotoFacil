@@ -2,13 +2,47 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { request } from './api';
 import { RegisterBets } from './Bets';
-import type { Connection, WindowInfo, DrawIndicators } from './api';
+import type { Connection, WindowInfo, DrawIndicators, MchStats } from './api';
 interface Rules {
   quantity: number;
+  numbers_per_game?: number;
   max_historical_overlap: number;
+  max_internal_overlap?: number | null;
+  cycle_missing_min?: number | null;
   fixed: number[];
   excluded: number[];
   bounds: Record<string, { min: number; max: number }>;
+}
+interface Selectivity {
+  recent_checked: number;
+  recent_matched: number;
+  recent_pct: number;
+  estimated_space_pct: number;
+  warning: string | null;
+}
+interface BatchStats {
+  avg_overlap: number;
+  max_overlap: number;
+  high_overlap_pairs: number;
+  total_pairs: number;
+  covered_numbers: number;
+  number_counts: number[];
+}
+interface SavedStrategy {
+  id: string;
+  name: string;
+  text: string;
+  created_at: string;
+  updated_at: string;
+}
+interface WheelResponse {
+  pool: number[];
+  guarantee: number;
+  total_subsets: number;
+  covered_subsets: number;
+  coverage_pct: number;
+  estimated_cost_cents: number;
+  games: number[][];
 }
 interface Preview {
   id: string;
@@ -23,6 +57,9 @@ interface Preview {
   classes: string[];
   reference: { contest: number; numbers: number[] } | null;
   reference_selection?: { count: number; mode: 'variable' | 'fixed'; fixed: number[] } | null;
+  cycle_missing?: number[];
+  selectivity?: Selectivity | null;
+  estimated_total_cost_cents?: number;
 }
 interface Suggestion {
   text: string;
@@ -47,8 +84,13 @@ interface Run {
   checked: number;
   space: number;
   games: Game[];
+  batch_stats?: BatchStats | null;
   message: string;
 }
+const formatBrl = (cents: number) =>
+  (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const pct = (value: number) =>
+  value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const labels: Record<string, string> = {
   historical_overlap: 'Maior Coincidência Histórica',
   evens: 'Pares',
@@ -57,7 +99,9 @@ const labels: Record<string, string> = {
   frame: 'Moldura',
   core: 'Miolo',
   fibonacci: 'Fibonacci',
+  multiples3: 'Múltiplos de 3',
   sum: 'Soma',
+  amplitude: 'Amplitude',
   longest_run: 'Maior Sequência',
   consecutive_pairs: 'Pares Consecutivos',
   repeated: 'Repetidas da Referência',
@@ -103,7 +147,6 @@ const DRAFT_STORAGE_KEY = 'lotofacil.generation.draft.v1';
 interface GenerationDraft {
   text: string;
   selectedExample: number | null;
-  maxOverlap: 'auto' | 13 | 14;
   analysisSummary: string;
 }
 
@@ -111,7 +154,7 @@ function loadDraft(): GenerationDraft {
   try {
     const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
     if (!raw) {
-      return { text: examples[1], selectedExample: null, maxOverlap: 'auto', analysisSummary: '' };
+      return { text: examples[1], selectedExample: null, analysisSummary: '' };
     }
     const parsed = JSON.parse(raw) as Partial<GenerationDraft>;
     const selectedExample =
@@ -125,11 +168,10 @@ function loadDraft(): GenerationDraft {
       text:
         typeof parsed.text === 'string' && parsed.text.length <= 4000 ? parsed.text : examples[1],
       selectedExample,
-      maxOverlap: parsed.maxOverlap === 13 || parsed.maxOverlap === 14 ? parsed.maxOverlap : 'auto',
       analysisSummary: typeof parsed.analysisSummary === 'string' ? parsed.analysisSummary : '',
     };
   } catch {
-    return { text: examples[1], selectedExample: null, maxOverlap: 'auto', analysisSummary: '' };
+    return { text: examples[1], selectedExample: null, analysisSummary: '' };
   }
 }
 
@@ -140,7 +182,6 @@ export function Generation({ connection }: { connection: Connection }) {
     initialDraft.selectedExample
   );
   const [seed, setSeed] = useState('');
-  const [maxOverlap, setMaxOverlap] = useState<'auto' | 13 | 14>(initialDraft.maxOverlap);
   const [selectedGames, setSelectedGames] = useState<number[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [run, setRun] = useState<Run | null>(null);
@@ -149,6 +190,15 @@ export function Generation({ connection }: { connection: Connection }) {
   const [analysisSummary, setAnalysisSummary] = useState(initialDraft.analysisSummary);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [mchStats, setMchStats] = useState<MchStats | null>(null);
+  const [strategies, setStrategies] = useState<SavedStrategy[]>([]);
+  const [strategyNameInput, setStrategyNameInput] = useState('');
+  const [activeSavedName, setActiveSavedName] = useState<string | null>(null);
+  const [wheelPool, setWheelPool] = useState<number[]>([]);
+  const [wheelGuarantee, setWheelGuarantee] = useState<13 | 14>(14);
+  const [wheelBusy, setWheelBusy] = useState(false);
+  const [wheelResult, setWheelResult] = useState<WheelResponse | null>(null);
+  const [wheelError, setWheelError] = useState('');
   const [epoch, setEpoch] = useState(0);
   const [followRun, setFollowRun] = useState(true);
   const [page, setPage] = useState(0);
@@ -160,12 +210,29 @@ export function Generation({ connection }: { connection: Connection }) {
   const running = run?.state === 'running';
   useEffect(() => {
     try {
-      const draft: GenerationDraft = { text, selectedExample, maxOverlap, analysisSummary };
+      const draft: GenerationDraft = { text, selectedExample, analysisSummary };
       window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
     } catch {
       // Ignore storage quota or private browsing errors.
     }
-  }, [text, selectedExample, maxOverlap, analysisSummary]);
+  }, [text, selectedExample, analysisSummary]);
+  useEffect(() => {
+    if (!online) return;
+    let disposed = false;
+    void request<MchStats>('/generation/mch-stats')
+      .then((stats) => {
+        if (!disposed) setMchStats(stats);
+      })
+      .catch(() => {});
+    void request<SavedStrategy[]>('/generation/strategies')
+      .then((rows) => {
+        if (!disposed) setStrategies(rows);
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+    };
+  }, [online, connection.summary?.revision]);
   useEffect(() => {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -207,9 +274,57 @@ export function Generation({ connection }: { connection: Connection }) {
   }
   function edit(value: string) {
     setSelectedExample(null);
+    setActiveSavedName(null);
     setAnalysisSummary('');
     setText(value);
     resetSteps();
+  }
+  async function saveCustomStrategy() {
+    const name = strategyNameInput.trim();
+    if (!name || !text.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      const saved = await request<SavedStrategy>('/generation/strategies', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, text }),
+      });
+      setStrategies(await request<SavedStrategy[]>('/generation/strategies'));
+      setStrategyNameInput('');
+      setActiveSavedName(saved.name);
+      setNotice(`Estratégia "${saved.name}" salva no SQLite.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao salvar estratégia.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function removeSavedStrategy(id: string) {
+    try {
+      await request(`/generation/strategies/${id}/delete`, { method: 'POST' });
+      setStrategies(await request<SavedStrategy[]>('/generation/strategies'));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao excluir estratégia.');
+    }
+  }
+  async function generateWheel() {
+    if (wheelPool.length < 16 || wheelPool.length > 20) return;
+    setWheelBusy(true);
+    setWheelError('');
+    setWheelResult(null);
+    try {
+      const res = await request<WheelResponse>('/generation/wheel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ numbers: wheelPool, guarantee: wheelGuarantee }),
+      });
+      setWheelResult(res);
+    } catch (e) {
+      setWheelError(e instanceof Error ? e.message : 'Falha ao calcular fechamento.');
+    } finally {
+      setWheelBusy(false);
+    }
   }
   async function suggestFromAnalysis() {
     resetSteps();
@@ -223,7 +338,6 @@ export function Generation({ connection }: { connection: Connection }) {
       });
       setText(s.text);
       setAnalysisSummary(s.summary);
-      setMaxOverlap('auto');
       setSelectedExample(5);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao sintetizar regras pelas análises.');
@@ -253,7 +367,6 @@ export function Generation({ connection }: { connection: Connection }) {
           body: JSON.stringify({
             text,
             seed,
-            max_historical_overlap: maxOverlap === 'auto' ? null : maxOverlap,
           }),
         })
       );
@@ -359,9 +472,65 @@ export function Generation({ connection }: { connection: Connection }) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     setNotice('CSV exportado com jogos e parâmetros de reprodução.');
   }
+  const activeStrategyLabel =
+    activeSavedName ??
+    (selectedExample === 5
+      ? 'Análise × Estatísticas'
+      : selectedExample != null
+        ? exampleLabels[selectedExample]
+        : 'Regra Customizada');
   const last = Math.max(0, Math.ceil((run?.games.length ?? 0) / 30) - 1);
   return (
     <div className="generation">
+      {mchStats && mchStats.compared_draws > 0 && (
+        <section className="analysis-section mch-overview" aria-labelledby="mch-overview-heading">
+          <div className="analysis-section-heading">
+            <div>
+              <h2 id="mch-overview-heading">
+                Coincidência Histórica Máxima (MCH) · Todo o Histórico
+              </h2>
+              <p>
+                Distribuição observada da maior coincidência de cada sorteio frente a todos os
+                concursos anteriores ({int(mchStats.compared_draws)} comparações em{' '}
+                {int(mchStats.total_draws)} concursos).
+              </p>
+            </div>
+          </div>
+          <div
+            className="mch-cards"
+            role="list"
+            aria-label="Percentuais históricos de MCH 12, 13 e 14"
+          >
+            {mchStats.buckets.map((bucket) => (
+              <div
+                key={bucket.mch}
+                role="listitem"
+                className={`mch-card${bucket.is_max ? ' is-max' : ''}`}
+              >
+                <div className="mch-card-head">
+                  <span className="mch-card-label">MCH {bucket.mch}</span>
+                  {bucket.is_max && <span className="mch-max-badge">Maior %</span>}
+                </div>
+                <strong className="mch-card-pct">{pct(bucket.percentage)}%</strong>
+                <span className="mch-card-count">{int(bucket.count)} concursos</span>
+              </div>
+            ))}
+          </div>
+          <p className="mch-footnote">
+            Abaixo de 12: {int(mchStats.below_12_count)} ({pct(mchStats.below_12_pct)}%) · MCH 15
+            (idênticos): {int(mchStats.mch_15_count)}
+            {mchStats.recent_compared > 0 && (
+              <>
+                {' · '}Últimos {int(mchStats.recent_compared)} concursos:{' '}
+                {mchStats.recent_buckets
+                  .map((b) => `MCH ${b.mch} = ${pct(b.percentage)}%`)
+                  .join(' · ')}
+              </>
+            )}
+            . Referência descritiva do histórico; não altera a probabilidade do próximo sorteio.
+          </p>
+        </section>
+      )}
       <form onSubmit={(e) => void interpret(e)} className="generation-form">
         <label className="filter-field" htmlFor="generation-text">
           Descreva os Jogos
@@ -379,7 +548,11 @@ export function Generation({ connection }: { connection: Connection }) {
         <p id="generation-help">
           Informe quantidade e filtros. Para repetir dezenas de um concurso, escreva por exemplo{' '}
           <code>9 repetidas fixas do último concurso</code>,{' '}
-          <code>9 repetidas do concurso 3830</code> ou <code>repetidas entre 8 e 10</code>.
+          <code>9 repetidas do concurso 3830</code> ou <code>repetidas entre 8 e 10</code>. Para
+          coincidência histórica (10 a 14), diversificação, ciclo ou jogos combinados (15 a 20),
+          acrescente <code>no máximo 13 dezenas em comum com qualquer concurso do histórico</code>,{' '}
+          <code>no máximo 12 dezenas em comum entre jogos</code>,{' '}
+          <code>incluir faltantes do ciclo</code> ou <code>com 16 dezenas</code>.
         </p>
         <div className="generation-examples">
           <button
@@ -401,7 +574,6 @@ export function Generation({ connection }: { connection: Connection }) {
               key={example}
               onClick={() => {
                 edit(example);
-                setMaxOverlap('auto');
                 setSelectedExample(i);
               }}
             >
@@ -420,25 +592,55 @@ export function Generation({ connection }: { connection: Connection }) {
             {analysisSummary}
           </p>
         )}
-        <div className="analysis-filters generation-overlap-control">
-          <label className="filter-field">
-            Coincidência Histórica Máxima
-            <select
-              value={String(maxOverlap)}
-              disabled={busy || running}
-              onChange={(e) => {
-                const v = e.target.value;
-                setMaxOverlap(v === 'auto' ? 'auto' : (Number(v) as 13 | 14));
-                setSelectedExample(null);
-                resetSteps();
-              }}
+        <details className="generation-strategies">
+          <summary>Estratégias Salvas ({strategies.length})</summary>
+          <div className="analysis-filters">
+            <label className="filter-field">
+              Nome da Estratégia
+              <input
+                maxLength={80}
+                value={strategyNameInput}
+                disabled={busy || running}
+                onChange={(e) => setStrategyNameInput(e.target.value)}
+                placeholder="Ex.: Minha Regra Equilibrada"
+              />
+            </label>
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={!online || busy || running || !strategyNameInput.trim() || !text.trim()}
+              onClick={() => void saveCustomStrategy()}
             >
-              <option value="auto">Padrão (14 dezenas ou conforme o texto)</option>
-              <option value="14">No máximo 14 dezenas (excluir já sorteados)</option>
-              <option value="13">No máximo 13 dezenas (excluir 14 e 15 em comum)</option>
-            </select>
-          </label>
-        </div>
+              Salvar Estratégia
+            </button>
+          </div>
+          {strategies.length > 0 && (
+            <div className="saved-strategies-list">
+              {strategies.map((s) => (
+                <div key={s.id} className="saved-strategy-chip">
+                  <button
+                    type="button"
+                    className={`button button-compact ${activeSavedName === s.name ? 'button-primary' : 'button-secondary'}`}
+                    onClick={() => {
+                      edit(s.text);
+                      setActiveSavedName(s.name);
+                    }}
+                  >
+                    {s.name}
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-secondary button-compact"
+                    aria-label={`Excluir estratégia ${s.name}`}
+                    onClick={() => void removeSavedStrategy(s.id)}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </details>
         <details className="generation-reproduction">
           <summary>Opções de Reprodução</summary>
           <p>
@@ -477,7 +679,13 @@ export function Generation({ connection }: { connection: Connection }) {
           <div className="analysis-section-heading">
             <div>
               <h2 id="rules-heading">Confira as Regras</h2>
-              <p>{int(preview.rules.quantity)} jogos únicos · 15 dezenas por jogo</p>
+              <p>
+                {int(preview.rules.quantity)} jogos únicos · {preview.rules.numbers_per_game ?? 15}{' '}
+                dezenas por jogo
+                {preview.estimated_total_cost_cents
+                  ? ` · custo estimado ${formatBrl(preview.estimated_total_cost_cents)}`
+                  : ''}
+              </p>
             </div>
           </div>
           <div className="generation-body">
@@ -496,7 +704,31 @@ export function Generation({ connection }: { connection: Connection }) {
               {int(preview.history_window.samples)} concursos de todo o histórico local (
               {preview.history_window.first_contest} a {preview.history_window.last_contest}). Jogos
               idênticos aos já sorteados são sempre excluídos.
+              {preview.rules.max_internal_overlap != null && (
+                <>
+                  {' '}
+                  Diversificação ativa: no máximo{' '}
+                  <strong>{preview.rules.max_internal_overlap} dezenas</strong> em comum entre jogos
+                  do lote.
+                </>
+              )}
+              {preview.rules.cycle_missing_min != null && (
+                <>
+                  {' '}
+                  Ciclo atual: mínimo <strong>{preview.rules.cycle_missing_min}</strong> faltante(s)
+                  ({digits(preview.cycle_missing ?? []) || 'ciclo fechado'}).
+                </>
+              )}
             </p>
+            {preview.selectivity && (
+              <p className={preview.selectivity.warning ? 'gap-note' : undefined}>
+                <strong>Seletividade estimada:</strong> {int(preview.selectivity.recent_matched)} de{' '}
+                {int(preview.selectivity.recent_checked)} sorteios recentes (
+                {pct(preview.selectivity.recent_pct)}%) atendem aos filtros · aprovação estimada no
+                espaço de busca: {pct(preview.selectivity.estimated_space_pct)}%.
+                {preview.selectivity.warning ? ` ${preview.selectivity.warning}` : ''}
+              </p>
+            )}
             {preview.history_window.missing > 0 && (
               <p className="gap-note">
                 Há {preview.history_window.missing} lacunas no intervalo histórico; concursos
@@ -896,10 +1128,29 @@ export function Generation({ connection }: { connection: Connection }) {
                   </>
                 )}
               </p>
+              {run.batch_stats && (
+                <p className="batch-health-note">
+                  <strong>Saúde do lote gerado:</strong> cobertura de{' '}
+                  <strong>{run.batch_stats.covered_numbers}/25</strong> dezenas · sobreposição média
+                  entre jogos <strong>{pct(run.batch_stats.avg_overlap)}</strong> · máxima{' '}
+                  <strong>{run.batch_stats.max_overlap}</strong>
+                  {run.batch_stats.total_pairs > 0 && (
+                    <>
+                      {' '}
+                      · pares com ≥ 12 iguais: {int(run.batch_stats.high_overlap_pairs)} de{' '}
+                      {int(run.batch_stats.total_pairs)}
+                    </>
+                  )}
+                  .
+                </p>
+              )}
               <RegisterBets
                 key={run.id}
                 games={selectedGames.flatMap((i) => (run.games[i] ? [run.games[i].numbers] : []))}
                 online={online}
+                originType="generated"
+                strategyName={activeStrategyLabel}
+                rulesSummary={run.preview.text.slice(0, 280)}
               />
               <div className="combo-pagination">
                 <button
@@ -938,6 +1189,117 @@ export function Generation({ connection }: { connection: Connection }) {
           )}
         </section>
       )}
+      <details className="combo-definitions generation-wheel">
+        <summary>Fechamento / Desdobramento (16 a 20 Dezenas)</summary>
+        <p>
+          Escolha de 16 a 20 dezenas para gerar um conjunto compacto de jogos simples (15 dezenas)
+          com cobertura garantida de 13 ou 14 acertos caso as 15 sorteadas estejam dentro do grupo
+          escolhido.
+        </p>
+        <div className="wheel-grid" role="group" aria-label="Selecionar dezenas do fechamento">
+          {Array.from({ length: 25 }, (_, i) => i + 1).map((n) => {
+            const active = wheelPool.includes(n);
+            return (
+              <button
+                key={n}
+                type="button"
+                className={`wheel-cell${active ? ' is-selected' : ''}`}
+                aria-pressed={active}
+                disabled={!active && wheelPool.length >= 20}
+                onClick={() => {
+                  setWheelResult(null);
+                  setWheelPool((prev) =>
+                    prev.includes(n)
+                      ? prev.filter((x) => x !== n)
+                      : [...prev, n].sort((a, b) => a - b)
+                  );
+                }}
+              >
+                {String(n).padStart(2, '0')}
+              </button>
+            );
+          })}
+        </div>
+        <div className="analysis-filters">
+          <label className="filter-field">
+            Garantia (se 15 sorteadas estiverem no grupo)
+            <select
+              value={wheelGuarantee}
+              onChange={(e) => {
+                setWheelGuarantee(Number(e.target.value) as 13 | 14);
+                setWheelResult(null);
+              }}
+            >
+              <option value={14}>Garantia de 14 acertos</option>
+              <option value={13}>Garantia de 13 acertos (mais econômico)</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            className="button button-primary"
+            disabled={!online || wheelBusy || wheelPool.length < 16 || wheelPool.length > 20}
+            onClick={() => void generateWheel()}
+          >
+            {wheelBusy
+              ? 'Calculando Fechamento…'
+              : `Gerar Fechamento (${wheelPool.length} dezenas)`}
+          </button>
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={wheelPool.length === 0 || wheelBusy}
+            onClick={() => {
+              setWheelPool([]);
+              setWheelResult(null);
+              setWheelError('');
+            }}
+          >
+            Limpar
+          </button>
+        </div>
+        {wheelError && (
+          <p className="generation-error" role="alert">
+            {wheelError}
+          </p>
+        )}
+        {wheelResult && (
+          <div className="wheel-output">
+            <p role="status">
+              <strong>{int(wheelResult.games.length)} jogos de 15 dezenas</strong> · cobertura{' '}
+              <strong>{pct(wheelResult.coverage_pct)}%</strong> ({int(wheelResult.covered_subsets)}{' '}
+              de {int(wheelResult.total_subsets)} combinações do grupo) · custo estimado{' '}
+              <strong>{formatBrl(wheelResult.estimated_cost_cents)}</strong>.
+            </p>
+            <div className="combo-table" tabIndex={0}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Dezenas</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {wheelResult.games.slice(0, 60).map((g, idx) => (
+                    <tr key={g.join('-')}>
+                      <th scope="row">{String(idx + 1).padStart(2, '0')}</th>
+                      <td>{digits(g)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <RegisterBets
+              key={`wheel-${wheelResult.pool.join('-')}-${wheelResult.guarantee}`}
+              games={wheelResult.games}
+              online={online}
+              originType="generated"
+              strategyName={`Fechamento ${wheelResult.pool.length} dez (G${wheelResult.guarantee})`}
+              rulesSummary={`Fechamento de ${wheelResult.pool.length} dezenas (${digits(wheelResult.pool)}) com garantia ${wheelResult.guarantee}.`}
+              title="Registrar Jogos do Fechamento"
+            />
+          </div>
+        )}
+      </details>
       <details className="combo-definitions">
         <summary>Regras Aceitas e Limites</summary>
         <p>

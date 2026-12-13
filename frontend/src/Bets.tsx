@@ -20,6 +20,14 @@ interface BetSummary {
   hits_15: number;
   paid_cents?: number;
   gain_cents?: number;
+  prize_pending_count?: number;
+}
+interface TierBreakdown {
+  tier: number;
+  count: number;
+  unit_cents: number;
+  subtotal_cents: number;
+  pending: boolean;
 }
 interface Bet {
   id: string;
@@ -30,11 +38,70 @@ interface Bet {
   price_cents?: number;
   prize_cents?: number | null;
   gain_cents?: number;
+  prize_pending?: boolean;
+  prize_breakdown?: TierBreakdown[];
   hits: number | null;
   matched: number[];
   missed: number[];
   actual_date: string | null;
   checked_at: string | null;
+  origin_type?: string | null;
+  strategy_name?: string | null;
+  rules_summary?: string | null;
+}
+interface BetProfileResponse {
+  checked_15: number;
+  number_counts_all: number[];
+  hits_vs_expected: Array<{
+    hits: number;
+    observed: number;
+    expected: number;
+    obs_pct: number;
+    exp_pct: number;
+  }>;
+  by_contest: Array<{
+    contest: number;
+    draw_date: string;
+    count: number;
+    checked: number;
+    winning: number;
+    paid_cents: number;
+    gain_cents: number;
+    net_cents: number;
+    cumulative_net_cents: number;
+  }>;
+  by_strategy: Array<{
+    strategy_name: string;
+    count: number;
+    checked: number;
+    winning: number;
+    paid_cents: number;
+    gain_cents: number;
+    net_cents: number;
+  }>;
+  pending_diagnostics: Array<{
+    contest: number;
+    count: number;
+    covered_numbers: number;
+    number_counts: number[];
+    avg_overlap: number;
+    max_overlap: number;
+    high_overlap_pairs: number;
+    total_pairs: number;
+  }>;
+  missing_prize_contests: number[];
+}
+interface CheckHistoryResult {
+  numbers: number[];
+  total_draws: number;
+  best_hits: number;
+  best_contests: number[];
+  hits_11: number;
+  hits_12: number;
+  hits_13: number;
+  hits_14: number;
+  hits_15: number;
+  total_winning: number;
 }
 interface BetPriceItem {
   numbers_count: number;
@@ -381,6 +448,9 @@ export function RegisterBets({
   title = 'Registrar Apostas Realizadas',
   description,
   allowHistorical = false,
+  originType,
+  strategyName,
+  rulesSummary,
   onSaved,
   onCancel,
 }: {
@@ -389,15 +459,20 @@ export function RegisterBets({
   title?: string;
   description?: string;
   allowHistorical?: boolean;
+  originType?: string;
+  strategyName?: string;
+  rulesSummary?: string;
   onSaved?: (result: {
     added: number;
     duplicates: number;
     contest: number;
     settled?: number;
+    teimosinha_count?: number;
   }) => void;
   onCancel?: () => void;
 }) {
   const [mode, setMode] = useState<'next' | 'historical'>('next');
+  const [teimosinha, setTeimosinha] = useState(1);
   const [target, setTarget] = useState<NextContest | null>(null);
   const [historicalContestInput, setHistoricalContestInput] = useState('');
   const [historicalTarget, setHistoricalTarget] = useState<{
@@ -477,7 +552,10 @@ export function RegisterBets({
             draw_date,
             games,
             confirmed,
-            ...(mode === 'historical' ? { historical: true } : {}),
+            ...(mode === 'historical' ? { historical: true } : { teimosinha_count: teimosinha }),
+            ...(originType ? { origin_type: originType } : {}),
+            ...(strategyName ? { strategy_name: strategyName } : {}),
+            ...(rulesSummary ? { rules_summary: rulesSummary } : {}),
           }),
         }
       );
@@ -569,6 +647,23 @@ export function RegisterBets({
                 , após o concurso {target.latest_contest}. A data será conferida novamente ao
                 salvar.
               </p>
+              <label className="filter-field bet-teimosinha-field">
+                Teimosinha (concursos consecutivos)
+                <select
+                  value={teimosinha}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setTeimosinha(Number(e.target.value));
+                    setConfirmed(false);
+                  }}
+                >
+                  {[1, 2, 3, 6, 9, 12, 18, 24].map((n) => (
+                    <option key={n} value={n}>
+                      {n === 1 ? '1 concurso (somente o próximo)' : `${n} concursos consecutivos`}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label className="bet-confirmation">
                 <input
                   type="checkbox"
@@ -576,7 +671,11 @@ export function RegisterBets({
                   disabled={busy || !games.length}
                   onChange={(e) => setConfirmed(e.target.checked)}
                 />
-                Confirmo que já apostei os jogos selecionados para o concurso {target.contest}.
+                Confirmo que já apostei os jogos selecionados para o concurso {target.contest}
+                {teimosinha > 1
+                  ? ` até ${target.contest + teimosinha - 1} (${teimosinha} concursos)`
+                  : ''}
+                .
               </label>
               <button
                 type="button"
@@ -847,6 +946,31 @@ function BetPricesPanel({
                     .map((item) => `${item.numbers_count} dez = ${formatBrl(item.price_cents)}`)
                     .join(' · ')}
                 </span>
+                {pricesData.schedules.length > 1 && (
+                  <button
+                    type="button"
+                    className="button button-secondary button-compact"
+                    disabled={!online || saving}
+                    onClick={async () => {
+                      setSaving(true);
+                      setError('');
+                      try {
+                        const updated = await request<BetPricesResponse>('/bets/prices/delete', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ effective_from: schedule.effective_from }),
+                        });
+                        onSaved(updated, schedule.effective_from);
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : 'Falha ao remover vigência.');
+                      } finally {
+                        setSaving(false);
+                      }
+                    }}
+                  >
+                    Remover
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -865,7 +989,17 @@ export function Bets({ connection }: { connection: Connection }) {
   const [dateFilter, setDateFilter] = useState('');
   const [hitsInput, setHitsInput] = useState('');
   const [hitsFilter, setHitsFilter] = useState('');
+  const [strategyInput, setStrategyInput] = useState('');
+  const [strategyFilter, setStrategyFilter] = useState('');
   const [dates, setDates] = useState<string[]>([]);
+  const [strategies, setStrategies] = useState<string[]>([]);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileData, setProfileData] = useState<BetProfileResponse | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [refreshingPrizes, setRefreshingPrizes] = useState(false);
+  const [draftOrigin, setDraftOrigin] = useState<'manual' | 'palpite_ia'>('manual');
+  const [checkHistoryResult, setCheckHistoryResult] = useState<CheckHistoryResult | null>(null);
+  const [checkingHistory, setCheckingHistory] = useState(false);
   const [epoch, setEpoch] = useState(0);
   const [data, setData] = useState<{
     total: number;
@@ -907,14 +1041,21 @@ export function Bets({ connection }: { connection: Connection }) {
     setData(null);
     setError('');
     if (online)
-      void request<{ total: number; rows: Bet[]; dates: string[]; summary?: BetSummary }>(
-        `/bets?page=${page}${filter ? `&contest=${filter}` : ''}${dateFilter ? `&draw_date=${dateFilter}` : ''}${hitsFilter ? `&hits=${encodeURIComponent(hitsFilter)}` : ''}`,
+      void request<{
+        total: number;
+        rows: Bet[];
+        dates: string[];
+        strategies?: string[];
+        summary?: BetSummary;
+      }>(
+        `/bets?page=${page}${filter ? `&contest=${filter}` : ''}${dateFilter ? `&draw_date=${dateFilter}` : ''}${hitsFilter ? `&hits=${encodeURIComponent(hitsFilter)}` : ''}${strategyFilter ? `&strategy=${encodeURIComponent(strategyFilter)}` : ''}`,
         { signal: controller.signal }
       )
         .then((result) => {
           if (!controller.signal.aborted) {
             setData(result);
             setDates(result.dates);
+            setStrategies(result.strategies ?? []);
           }
         })
         .catch((e) => {
@@ -922,7 +1063,16 @@ export function Bets({ connection }: { connection: Connection }) {
             setError(e instanceof Error ? e.message : 'Falha ao consultar apostas.');
         });
     return () => controller.abort();
-  }, [online, page, filter, dateFilter, hitsFilter, epoch, connection.summary?.revision]);
+  }, [
+    online,
+    page,
+    filter,
+    dateFilter,
+    hitsFilter,
+    strategyFilter,
+    epoch,
+    connection.summary?.revision,
+  ]);
   useEffect(() => {
     const controller = new AbortController();
     if (online)
@@ -1031,6 +1181,7 @@ export function Bets({ connection }: { connection: Connection }) {
   async function generatePalpiteIa() {
     setPalpiteBusy(true);
     setPalpiteError('');
+    setCheckHistoryResult(null);
     try {
       const exclude_games = [...draftGames, ...(draftNumbers.length === 15 ? [draftNumbers] : [])];
       const result = await request<{ numbers: number[]; summary: string }>('/generation/palpite', {
@@ -1040,11 +1191,103 @@ export function Bets({ connection }: { connection: Connection }) {
         signal: AbortSignal.timeout(10000),
       });
       setDraftNumbers([...result.numbers].sort((a, b) => a - b));
+      setDraftOrigin('palpite_ia');
       setPalpiteNote(result.summary);
     } catch (e) {
       setPalpiteError(e instanceof Error ? e.message : 'Falha ao gerar o Palpite IA.');
     } finally {
       setPalpiteBusy(false);
+    }
+  }
+
+  async function testDraftInHistory() {
+    if (draftNumbers.length < 15 || draftNumbers.length > 20) return;
+    setCheckingHistory(true);
+    setPalpiteError('');
+    try {
+      const res = await request<CheckHistoryResult>('/bets/check-history', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ numbers: draftNumbers }),
+      });
+      setCheckHistoryResult(res);
+    } catch (e) {
+      setPalpiteError(e instanceof Error ? e.message : 'Falha ao conferir no histórico.');
+    } finally {
+      setCheckingHistory(false);
+    }
+  }
+
+  async function toggleProfile() {
+    const nextOpen = !profileOpen;
+    setProfileOpen(nextOpen);
+    if (!nextOpen || !online) return;
+    setProfileLoading(true);
+    try {
+      setProfileData(await request<BetProfileResponse>('/bets/profile'));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao carregar perfil da carteira.');
+    } finally {
+      setProfileLoading(false);
+    }
+  }
+
+  async function repeatLastContest() {
+    if (!online) return;
+    setError('');
+    try {
+      const res = await request<{ contest: number | null; games: number[][] }>(
+        '/bets/last-contest-games'
+      );
+      if (!res.games.length) {
+        setDuplicateNotice('Nenhuma aposta anterior encontrada para repetir.');
+        return;
+      }
+      setCreating(false);
+      setPricingOpen(false);
+      setComparisonOpen(false);
+      setConfirmingDelete(false);
+      setDuplicateOverrideGames(res.games);
+      setDuplicating(true);
+      setDuplicateNotice(
+        `Carregados ${res.games.length} jogo(s) do concurso ${res.contest} para repetição.`
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao buscar jogos do último concurso.');
+    }
+  }
+
+  async function refreshMissingPrizes() {
+    if (!online) return;
+    setRefreshingPrizes(true);
+    setError('');
+    try {
+      const res = await request<{ updated: number; remaining: number }>('/bets/refresh-prizes', {
+        method: 'POST',
+      });
+      setDuplicateNotice(
+        `${res.updated} concurso(s) atualizado(s) com rateio oficial da Caixa.${res.remaining ? ` Restam ${res.remaining}.` : ''}`
+      );
+      setEpoch((n) => n + 1);
+      if (profileOpen) {
+        setProfileData(await request<BetProfileResponse>('/bets/profile'));
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao atualizar rateios na Caixa.');
+    } finally {
+      setRefreshingPrizes(false);
+    }
+  }
+
+  async function fetchContestPrize(contestNum: number) {
+    if (!online) return;
+    setError('');
+    try {
+      await request(`/results/${contestNum}/prizes`, { method: 'POST' });
+      setDuplicateNotice(`Rateio oficial do concurso ${contestNum} salvo no banco local.`);
+      setEpoch((n) => n + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao buscar rateio na Caixa.');
     }
   }
 
@@ -1238,6 +1481,7 @@ export function Bets({ connection }: { connection: Connection }) {
           setFilter(contest);
           setDateFilter(dateInput);
           setHitsFilter(hitsInput);
+          setStrategyFilter(strategyInput);
           setEpoch((n) => n + 1);
         }}
       >
@@ -1284,6 +1528,21 @@ export function Bets({ connection }: { connection: Connection }) {
             ))}
           </select>
         </label>
+        <label className="filter-field">
+          Estratégia
+          <select
+            value={strategyInput}
+            disabled={!online}
+            onChange={(e) => setStrategyInput(e.target.value)}
+          >
+            <option value="">Todas</option>
+            {strategies.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </select>
+        </label>
         <button className="button button-primary" disabled={!online}>
           Buscar Apostas
         </button>
@@ -1295,18 +1554,22 @@ export function Bets({ connection }: { connection: Connection }) {
             (!contest &&
               !dateInput &&
               !hitsInput &&
+              !strategyInput &&
               !filter &&
               !dateFilter &&
               !hitsFilter &&
+              !strategyFilter &&
               !selected.length)
           }
           onClick={() => {
             setContest('');
             setDateInput('');
             setHitsInput('');
+            setStrategyInput('');
             setFilter('');
             setDateFilter('');
             setHitsFilter('');
+            setStrategyFilter('');
             setPage(0);
             setSelected([]);
             setComparisonOpen(false);
@@ -1367,6 +1630,31 @@ export function Bets({ connection }: { connection: Connection }) {
                 }}
               >
                 Tabela de Preços
+              </button>
+              <button
+                type="button"
+                className="button button-secondary button-compact"
+                aria-expanded={profileOpen}
+                disabled={!online || deleting}
+                onClick={() => void toggleProfile()}
+              >
+                Perfil da Carteira
+              </button>
+              <button
+                type="button"
+                className="button button-secondary button-compact"
+                disabled={!online || deleting || !data.total}
+                onClick={() => void repeatLastContest()}
+              >
+                Repetir Último Concurso
+              </button>
+              <button
+                type="button"
+                className="button button-secondary button-compact"
+                disabled={!online || refreshingPrizes || !data.total}
+                onClick={() => void refreshMissingPrizes()}
+              >
+                {refreshingPrizes ? 'Atualizando Rateios…' : 'Atualizar Rateios'}
               </button>
               <button
                 type="button"
@@ -1452,6 +1740,155 @@ export function Bets({ connection }: { connection: Connection }) {
               {duplicateNotice}
             </p>
           )}
+          {profileOpen && (
+            <section
+              className="bet-create-panel bet-profile-panel"
+              aria-labelledby="bet-profile-heading"
+            >
+              <div className="bet-create-heading">
+                <div>
+                  <h3 id="bet-profile-heading">Perfil e Diagnóstico da Carteira</h3>
+                  <p>
+                    Comparação das apostas conferidas com o esperado hipergeométrico, evolução
+                    financeira por concurso e sobreposição dos jogos pendentes.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="button button-secondary button-compact"
+                  onClick={() => setProfileOpen(false)}
+                >
+                  Fechar
+                </button>
+              </div>
+              {profileLoading ? (
+                <p role="status">Calculando diagnóstico da carteira…</p>
+              ) : profileData ? (
+                <div className="bet-profile-grid">
+                  {profileData.pending_diagnostics.length > 0 && (
+                    <div className="bet-profile-block">
+                      <h4>Diagnóstico Pré-Aposta (Concursos Pendentes)</h4>
+                      {profileData.pending_diagnostics.map((d) => (
+                        <p key={d.contest} className="bet-profile-note">
+                          <strong>Concurso {d.contest}</strong> ({d.count} jogos): cobertura{' '}
+                          <strong>{d.covered_numbers}/25</strong> dezenas · sobreposição média{' '}
+                          <strong>{d.avg_overlap.toFixed(2)}</strong> · máxima{' '}
+                          <strong>{d.max_overlap}</strong>
+                          {d.high_overlap_pairs > 0 && (
+                            <span className="gap-note">
+                              {' '}
+                              · Atenção: {d.high_overlap_pairs} par(es) com ≥ 13 dezenas iguais no
+                              mesmo concurso.
+                            </span>
+                          )}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                  {profileData.checked_15 > 0 && (
+                    <div className="bet-profile-block">
+                      <h4>
+                        Real vs. Esperado Hipergeométrico ({profileData.checked_15} jogos de 15
+                        dez.)
+                      </h4>
+                      <div className="combo-table" tabIndex={0}>
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Acertos</th>
+                              <th>Observado</th>
+                              <th>Obs. %</th>
+                              <th>Esperado</th>
+                              <th>Esp. %</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {profileData.hits_vs_expected.map((row) => (
+                              <tr key={row.hits}>
+                                <th scope="row">{row.hits}</th>
+                                <td>{row.observed}</td>
+                                <td>{row.obs_pct.toFixed(2).replace('.', ',')}%</td>
+                                <td>{row.expected.toFixed(2).replace('.', ',')}</td>
+                                <td>{row.exp_pct.toFixed(2).replace('.', ',')}%</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                  {profileData.by_strategy.length > 0 && (
+                    <div className="bet-profile-block">
+                      <h4>Desempenho por Estratégia</h4>
+                      <div className="combo-table" tabIndex={0}>
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Estratégia</th>
+                              <th>Jogos</th>
+                              <th>Conferidos</th>
+                              <th>Premiados</th>
+                              <th>Pago</th>
+                              <th>Ganho</th>
+                              <th>Saldo</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {profileData.by_strategy.map((s) => (
+                              <tr key={s.strategy_name}>
+                                <th scope="row">{s.strategy_name}</th>
+                                <td>{s.count}</td>
+                                <td>{s.checked}</td>
+                                <td>{s.winning}</td>
+                                <td>{formatBrl(s.paid_cents)}</td>
+                                <td>{formatBrl(s.gain_cents)}</td>
+                                <td>{formatBrl(s.net_cents)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                  {profileData.by_contest.length > 0 && (
+                    <div className="bet-profile-block">
+                      <h4>Evolução Financeira por Concurso</h4>
+                      <div className="combo-table" tabIndex={0}>
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Concurso</th>
+                              <th>Data</th>
+                              <th>Jogos</th>
+                              <th>Premiadas</th>
+                              <th>Pago</th>
+                              <th>Ganho</th>
+                              <th>Saldo</th>
+                              <th>Acumulado</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {profileData.by_contest.slice(0, 30).map((c) => (
+                              <tr key={c.contest}>
+                                <th scope="row">{c.contest}</th>
+                                <td>{date(c.draw_date)}</td>
+                                <td>{c.count}</td>
+                                <td>{c.winning}</td>
+                                <td>{formatBrl(c.paid_cents)}</td>
+                                <td>{formatBrl(c.gain_cents)}</td>
+                                <td>{formatBrl(c.net_cents)}</td>
+                                <td>{formatBrl(c.cumulative_net_cents)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </section>
+          )}
           {creating && (
             <section className="bet-create-panel" aria-labelledby="create-bet-heading">
               <div className="bet-create-heading">
@@ -1523,11 +1960,26 @@ export function Bets({ connection }: { connection: Connection }) {
                     <button
                       type="button"
                       className="button button-secondary button-compact"
+                      disabled={
+                        draftNumbers.length < 15 ||
+                        draftNumbers.length > 20 ||
+                        checkingHistory ||
+                        !online
+                      }
+                      onClick={() => void testDraftInHistory()}
+                    >
+                      {checkingHistory ? 'Conferindo…' : 'Testar no Histórico'}
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-secondary button-compact"
                       disabled={draftNumbers.length === 0 || palpiteBusy}
                       onClick={() => {
                         setDraftNumbers([]);
+                        setDraftOrigin('manual');
                         setPalpiteNote('');
                         setPalpiteError('');
+                        setCheckHistoryResult(null);
                       }}
                     >
                       Limpar
@@ -1549,6 +2001,21 @@ export function Bets({ connection }: { connection: Connection }) {
                   {palpiteNote && (
                     <p className="bet-palpite-note" role="status">
                       {palpiteNote}
+                    </p>
+                  )}
+                  {checkHistoryResult && (
+                    <p className="bet-palpite-note" role="status">
+                      <strong>
+                        Conferência histórica (
+                        {checkHistoryResult.total_draws.toLocaleString('pt-BR')} concursos):
+                      </strong>{' '}
+                      melhor marca <strong>{checkHistoryResult.best_hits} acertos</strong>
+                      {checkHistoryResult.best_contests.length > 0
+                        ? ` (concurso ${checkHistoryResult.best_contests.slice(0, 3).join(', ')})`
+                        : ''}
+                      {' · '}11: {checkHistoryResult.hits_11} · 12: {checkHistoryResult.hits_12} ·
+                      13: {checkHistoryResult.hits_13} · 14: {checkHistoryResult.hits_14} · 15:{' '}
+                      {checkHistoryResult.hits_15}. Análise descritiva do passado.
                     </p>
                   )}
                 </div>
@@ -1611,6 +2078,8 @@ export function Bets({ connection }: { connection: Connection }) {
                   games={gamesToCreate}
                   online={online}
                   allowHistorical
+                  originType={draftOrigin}
+                  strategyName={draftOrigin === 'palpite_ia' ? 'Palpite IA' : 'Manual'}
                   title="Registrar Jogo Criado"
                   description={`${gamesToCreate.length} ${gamesToCreate.length === 1 ? 'jogo pronto' : 'jogos prontos'} para registrar (${formatBrl(gamesToCreate.reduce((sum, g) => sum + priceForCount(g.length), 0))}).`}
                   onCancel={() => setCreating(false)}
@@ -1811,6 +2280,9 @@ export function Bets({ connection }: { connection: Connection }) {
                                       </span>
                                     ))}
                                   </div>
+                                  {b.strategy_name && (
+                                    <small className="bet-strategy-tag">{b.strategy_name}</small>
+                                  )}
                                   {b.hits !== null && (
                                     <div className="bet-missed">
                                       <small>Sorteadas que faltaram:</small>
@@ -1879,6 +2351,16 @@ export function Bets({ connection }: { connection: Connection }) {
                                         {formatBrl(b.gain_cents ?? 0)}
                                       </span>
                                     )}
+                                    {b.prize_pending && (
+                                      <button
+                                        type="button"
+                                        className="button button-primary button-compact"
+                                        title="Rateio oficial de 14/15 ainda não salvo para este concurso"
+                                        onClick={() => void fetchContestPrize(b.contest)}
+                                      >
+                                        Buscar Rateio
+                                      </button>
+                                    )}
                                     <button
                                       type="button"
                                       className="button button-secondary button-compact"
@@ -1893,8 +2375,30 @@ export function Bets({ connection }: { connection: Connection }) {
                                   </div>
                                 )
                               ) : (b.gain_cents ?? 0) > 0 ? (
-                                <span className="bet-gain-value">
+                                <span
+                                  className="bet-gain-value"
+                                  title={
+                                    b.numbers.length > 15 && b.prize_breakdown?.length
+                                      ? b.prize_breakdown
+                                          .map(
+                                            (t) =>
+                                              `${t.count}× ${t.tier} acertos (${formatBrl(t.unit_cents)})`
+                                          )
+                                          .join(' + ')
+                                      : undefined
+                                  }
+                                >
                                   {formatBrl(b.gain_cents ?? 0)}
+                                  {b.numbers.length > 15 && b.prize_breakdown?.length ? (
+                                    <small className="bet-breakdown-note">
+                                      {' '}
+                                      (
+                                      {b.prize_breakdown
+                                        .map((t) => `${t.count}×${t.tier}`)
+                                        .join('+')}
+                                      )
+                                    </small>
+                                  ) : null}
                                 </span>
                               ) : (
                                 '—'

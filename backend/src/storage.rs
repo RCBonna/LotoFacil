@@ -52,12 +52,12 @@ impl Storage {
         let schema: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&pool)
             .await?;
-        if schema > 7 {
+        if schema > 8 {
             return Err(sqlx::Error::Protocol(
                 "Banco pertence a uma versão mais recente da aplicação.".into(),
             ));
         }
-        if (1..7).contains(&schema)
+        if (1..8).contains(&schema)
             && let Some(parent) = path.parent()
         {
             let backup_dir = parent.join("backups");
@@ -67,7 +67,7 @@ impl Storage {
                     .map(|d| d.as_millis())
                     .unwrap_or(0);
                 let backup_file =
-                    backup_dir.join(format!("auto-pre-schema-v3-from-v{schema}-{stamp}.db"));
+                    backup_dir.join(format!("auto-pre-schema-v8-from-v{schema}-{stamp}.db"));
                 let _ = sqlx::query("VACUUM INTO ?")
                     .bind(backup_file.to_string_lossy().as_ref())
                     .execute(&pool)
@@ -83,26 +83,25 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
-        if (1..7).contains(&schema) {
-            let has_price: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM pragma_table_info('bets') WHERE name='price_cents'",
-            )
-            .fetch_one(&mut *tx)
-            .await?;
-            if has_price == 0 {
-                sqlx::query("ALTER TABLE bets ADD COLUMN price_cents INTEGER")
-                    .execute(&mut *tx)
-                    .await?;
-            }
-            let has_prize: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM pragma_table_info('bets') WHERE name='prize_cents'",
-            )
-            .fetch_one(&mut *tx)
-            .await?;
-            if has_prize == 0 {
-                sqlx::query("ALTER TABLE bets ADD COLUMN prize_cents INTEGER")
-                    .execute(&mut *tx)
-                    .await?;
+        if (1..8).contains(&schema) {
+            for (column, col_type) in [
+                ("price_cents", "INTEGER"),
+                ("prize_cents", "INTEGER"),
+                ("origin_type", "TEXT"),
+                ("strategy_name", "TEXT"),
+                ("rules_summary", "TEXT"),
+            ] {
+                let exists: i64 = sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM pragma_table_info('bets') WHERE name=?",
+                )
+                .bind(column)
+                .fetch_one(&mut *tx)
+                .await?;
+                if exists == 0 {
+                    sqlx::query(&format!("ALTER TABLE bets ADD COLUMN {column} {col_type}"))
+                        .execute(&mut *tx)
+                        .await?;
+                }
             }
             for (column, col_type) in [
                 ("prize_15_cents", "INTEGER"),
@@ -124,7 +123,7 @@ impl Storage {
                 }
             }
         }
-        sqlx::query("PRAGMA user_version=7")
+        sqlx::query("PRAGMA user_version=8")
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
@@ -271,7 +270,11 @@ impl Storage {
                 .await
                 .map_err(db_error)?;
         }
-        report.bets_checked = crate::bets::settle(&mut tx).await.map_err(db_error)?;
+        let settled = crate::bets::settle(&mut tx).await.map_err(db_error)?;
+        report.bets_checked = settled.checked;
+        report.bets_winning = settled.winning;
+        report.bets_gain_cents = settled.gain_cents;
+        report.settled_contests = settled.contests;
         sqlx::query("INSERT INTO imports(id,source,report) VALUES(?,?,?)")
             .bind(uuid::Uuid::new_v4().to_string())
             .bind(source)
