@@ -38,7 +38,7 @@
   font-size: 0.8125rem;
 }
 .combo-definitions p {
-  max-width: 75ch;
+  max-width: none;
   margin-top: 12px;
   color: var(--color-muted);
 }

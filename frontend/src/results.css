@@ -403,7 +403,7 @@ main {
 .date-note {
   font-size: 0.8125rem;
   margin: 0 0 20px;
-  max-width: 75ch;
+  max-width: none;
   color: var(--color-muted);
 }
 .small-import-preview {

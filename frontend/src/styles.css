@@ -663,7 +663,7 @@ main:focus {
 .validation-instructions p {
   margin-top: 8px;
   color: var(--color-muted);
-  max-width: 75ch;
+  max-width: none;
   font-size: 0.8125rem;
 }
 .help-dialog {

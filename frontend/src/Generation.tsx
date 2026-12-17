@@ -20,6 +20,15 @@ interface Selectivity {
   estimated_space_pct: number;
   warning: string | null;
 }
+interface BetHistoryMatch {
+  exact_times: number;
+  exact_best_hits: number | null;
+  exact_contests: number[];
+  max_overlap: number;
+  max_overlap_contest: number | null;
+  pending_overlap: number;
+  pending_contest: number | null;
+}
 interface BatchStats {
   avg_overlap: number;
   max_overlap: number;
@@ -27,6 +36,10 @@ interface BatchStats {
   total_pairs: number;
   covered_numbers: number;
   number_counts: number[];
+  has_user_bets?: boolean;
+  novel_games?: number;
+  exact_repeated_games?: number;
+  pending_high_overlap_games?: number;
 }
 interface SavedStrategy {
   id: string;
@@ -35,6 +48,12 @@ interface SavedStrategy {
   created_at: string;
   updated_at: string;
 }
+interface WheelTierEstimate {
+  hits: number;
+  min_cards: number;
+  avg_cards: number;
+  max_cards: number;
+}
 interface WheelResponse {
   pool: number[];
   guarantee: number;
@@ -42,6 +61,9 @@ interface WheelResponse {
   covered_subsets: number;
   coverage_pct: number;
   estimated_cost_cents: number;
+  tier_estimates?: WheelTierEstimate[];
+  min_fixed_return_cents?: number;
+  avg_fixed_return_cents?: number;
   games: number[][];
 }
 interface Preview {
@@ -76,6 +98,7 @@ interface Game {
   historical_overlap: number;
   historical_overlap_contest: number | null;
   historical_overlap_numbers: number[];
+  user_bet_history?: BetHistoryMatch | null;
 }
 interface Run {
   id: string;
@@ -91,6 +114,14 @@ const formatBrl = (cents: number) =>
   (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const pct = (value: number) =>
   value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const WHEEL_ESTIMATES: Record<number, { full: number; g14: number; g13: number; g14Cov?: number }> =
+  {
+    16: { full: 16, g14: 1, g13: 1 },
+    17: { full: 136, g14: 8, g13: 1 },
+    18: { full: 816, g14: 30, g13: 6 },
+    19: { full: 3876, g14: 165, g13: 21 },
+    20: { full: 15504, g14: 200, g13: 54, g14Cov: 75.76 },
+  };
 const labels: Record<string, string> = {
   historical_overlap: 'Maior Coincidência Histórica',
   evens: 'Pares',
@@ -199,6 +230,7 @@ export function Generation({ connection }: { connection: Connection }) {
   const [wheelBusy, setWheelBusy] = useState(false);
   const [wheelResult, setWheelResult] = useState<WheelResponse | null>(null);
   const [wheelError, setWheelError] = useState('');
+  const [unit15PriceCents, setUnit15PriceCents] = useState(350);
   const [epoch, setEpoch] = useState(0);
   const [followRun, setFollowRun] = useState(true);
   const [page, setPage] = useState(0);
@@ -227,6 +259,14 @@ export function Generation({ connection }: { connection: Connection }) {
     void request<SavedStrategy[]>('/generation/strategies')
       .then((rows) => {
         if (!disposed) setStrategies(rows);
+      })
+      .catch(() => {});
+    void request<{ current?: Array<{ numbers_count: number; price_cents: number }> }>(
+      '/bets/prices'
+    )
+      .then((res) => {
+        const p15 = res.current?.find((item) => item.numbers_count === 15)?.price_cents;
+        if (!disposed && p15 && p15 > 0) setUnit15PriceCents(p15);
       })
       .catch(() => {});
     return () => {
@@ -945,6 +985,7 @@ export function Generation({ connection }: { connection: Connection }) {
                       </th>
                       {[
                         'historical_overlap',
+                        'user_bet_history',
                         'evens',
                         'odds',
                         'primes',
@@ -959,6 +1000,7 @@ export function Generation({ connection }: { connection: Connection }) {
                           (k) =>
                             ![
                               'historical_overlap',
+                              'user_bet_history',
                               'evens',
                               'odds',
                               'primes',
@@ -975,9 +1017,11 @@ export function Generation({ connection }: { connection: Connection }) {
                         <th key={k}>
                           {k === 'historical_overlap'
                             ? 'MCH'
-                            : k === 'repeated'
-                              ? 'Rep/Ref'
-                              : labels[k]}
+                            : k === 'user_bet_history'
+                              ? 'Hist. Pessoal'
+                              : k === 'repeated'
+                                ? 'Rep/Ref'
+                                : labels[k]}
                         </th>
                       ))}
                     </tr>
@@ -1054,6 +1098,7 @@ export function Generation({ connection }: { connection: Connection }) {
                         </td>
                         {[
                           'historical_overlap',
+                          'user_bet_history',
                           'evens',
                           'odds',
                           'primes',
@@ -1068,6 +1113,7 @@ export function Generation({ connection }: { connection: Connection }) {
                             (k) =>
                               ![
                                 'historical_overlap',
+                                'user_bet_history',
                                 'evens',
                                 'odds',
                                 'primes',
@@ -1081,7 +1127,59 @@ export function Generation({ connection }: { connection: Connection }) {
                               ].includes(k)
                           ),
                         ].map((k) =>
-                          k === 'historical_overlap' ? (
+                          k === 'user_bet_history' ? (
+                            (() => {
+                              const h = g.user_bet_history;
+                              if (!h || h.max_overlap === 0) return <td key={k}>—</td>;
+                              if (h.exact_times > 0) {
+                                const bestPart =
+                                  h.exact_best_hits != null
+                                    ? `máx. ${h.exact_best_hits}`
+                                    : h.pending_overlap === 15
+                                      ? 'pend.'
+                                      : null;
+                                const tip = `Você já apostou este jogo ${h.exact_times}× (${h.exact_contests.join(', ')})${h.exact_best_hits != null ? `; melhor acerto: ${h.exact_best_hits}` : ''}`;
+                                return (
+                                  <td key={k} className="bet-hist-exact" title={tip}>
+                                    {h.exact_times}×
+                                    {bestPart && (
+                                      <span className="bet-hist-contest"> ({bestPart})</span>
+                                    )}
+                                  </td>
+                                );
+                              }
+                              if (h.pending_overlap >= 13 && h.pending_contest != null) {
+                                return (
+                                  <td
+                                    key={k}
+                                    className="bet-hist-pending"
+                                    title={`Coincide em ${h.pending_overlap} dezenas com aposta pendente no concurso ${h.pending_contest}`}
+                                  >
+                                    {h.pending_overlap}
+                                    <span className="bet-hist-contest"> (pend.)</span>
+                                  </td>
+                                );
+                              }
+                              return (
+                                <td
+                                  key={k}
+                                  title={
+                                    h.max_overlap_contest != null
+                                      ? `Maior coincidência com suas apostas salvas: ${h.max_overlap} dezenas no concurso ${h.max_overlap_contest}`
+                                      : undefined
+                                  }
+                                >
+                                  {h.max_overlap}
+                                  {h.max_overlap_contest != null && (
+                                    <span className="bet-hist-contest">
+                                      {' '}
+                                      ({h.max_overlap_contest})
+                                    </span>
+                                  )}
+                                </td>
+                              );
+                            })()
+                          ) : k === 'historical_overlap' ? (
                             <td
                               key={k}
                               title={
@@ -1110,6 +1208,8 @@ export function Generation({ connection }: { connection: Connection }) {
               <p className="analysis-footnote">
                 <strong className="generation-legend-term">MCH</strong> -{' '}
                 <strong>Maior Coincidência Histórica</strong> ·{' '}
+                <strong className="generation-legend-term">Hist. Pessoal</strong> -{' '}
+                <strong>coincidência ou repetições nas suas apostas</strong> ·{' '}
                 <span className="generated-mch-number">Dezenas em âmbar</span> = em comum com a MCH
                 {run.preview.rules.fixed.length > 0 && (
                   <>
@@ -1139,6 +1239,25 @@ export function Generation({ connection }: { connection: Connection }) {
                       {' '}
                       · pares com ≥ 12 iguais: {int(run.batch_stats.high_overlap_pairs)} de{' '}
                       {int(run.batch_stats.total_pairs)}
+                    </>
+                  )}
+                  {run.batch_stats.has_user_bets && (
+                    <>
+                      {' · '}histórico pessoal:{' '}
+                      <strong>
+                        {int(run.batch_stats.novel_games ?? run.games.length)}/
+                        {int(run.games.length)} inéditos
+                      </strong>
+                      {(run.batch_stats.exact_repeated_games ?? 0) > 0 && (
+                        <> · {int(run.batch_stats.exact_repeated_games ?? 0)} já apostado(s)</>
+                      )}
+                      {(run.batch_stats.pending_high_overlap_games ?? 0) > 0 && (
+                        <span className="gap-note">
+                          {' '}
+                          · {int(run.batch_stats.pending_high_overlap_games ?? 0)} com ≥ 13 iguais a
+                          apostas pendentes
+                        </span>
+                      )}
                     </>
                   )}
                   .
@@ -1220,9 +1339,58 @@ export function Generation({ connection }: { connection: Connection }) {
             );
           })}
         </div>
+        {(() => {
+          const est = WHEEL_ESTIMATES[wheelPool.length];
+          const cards = est ? (wheelGuarantee === 14 ? est.g14 : est.g13) : 0;
+          return (
+            <dl className="wheel-live-summary" aria-live="polite">
+              <div>
+                <dt>Dezenas marcadas</dt>
+                <dd>
+                  <strong>{wheelPool.length}</strong> de 16–20
+                  {wheelPool.length < 16 && (
+                    <span className="wheel-live-hint"> (marque mais {16 - wheelPool.length})</span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Fechamento (G{wheelGuarantee})</dt>
+                <dd>
+                  {est ? (
+                    <>
+                      <strong>
+                        {int(cards)} {cards === 1 ? 'cartão' : 'cartões'}
+                      </strong>{' '}
+                      · <strong>{formatBrl(cards * unit15PriceCents)}</strong>
+                      {wheelGuarantee === 14 && est.g14Cov != null && (
+                        <span className="wheel-live-hint"> ({pct(est.g14Cov)}% cobertura)</span>
+                      )}
+                    </>
+                  ) : (
+                    '—'
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Desdobramento completo</dt>
+                <dd>
+                  {est ? (
+                    <>
+                      {int(est.full)} cartões · {formatBrl(est.full * unit15PriceCents)}
+                    </>
+                  ) : (
+                    '—'
+                  )}
+                </dd>
+              </div>
+            </dl>
+          );
+        })()}
         <div className="analysis-filters">
-          <label className="filter-field">
-            Garantia (se 15 sorteadas estiverem no grupo)
+          <label className="filter-field wheel-guarantee-field">
+            <span className="wheel-guarantee-label">
+              Garantia (se 15 sorteadas estiverem no grupo)
+            </span>
             <select
               value={wheelGuarantee}
               onChange={(e) => {
@@ -1264,12 +1432,46 @@ export function Generation({ connection }: { connection: Connection }) {
         )}
         {wheelResult && (
           <div className="wheel-output">
-            <p role="status">
-              <strong>{int(wheelResult.games.length)} jogos de 15 dezenas</strong> · cobertura{' '}
-              <strong>{pct(wheelResult.coverage_pct)}%</strong> ({int(wheelResult.covered_subsets)}{' '}
-              de {int(wheelResult.total_subsets)} combinações do grupo) · custo estimado{' '}
-              <strong>{formatBrl(wheelResult.estimated_cost_cents)}</strong>.
-            </p>
+            {wheelResult.tier_estimates && wheelResult.tier_estimates.length > 0 && (
+              <div className="wheel-outcomes">
+                <p className="wheel-outcomes-title">
+                  <strong>
+                    Premiação exata se as 15 sorteadas estiverem nas {wheelResult.pool.length}{' '}
+                    dezenas escolhidas
+                  </strong>{' '}
+                  (avaliado em todos os {int(wheelResult.total_subsets)} cenários · faixas fixas
+                  11–13: retorno mín. {formatBrl(wheelResult.min_fixed_return_cents ?? 0)} / médio{' '}
+                  {formatBrl(wheelResult.avg_fixed_return_cents ?? 0)}):
+                </p>
+                <div
+                  className="combo-table"
+                  role="region"
+                  tabIndex={0}
+                  aria-label="Estimativa de cartões premiados por faixa se acertar as 15 no grupo"
+                >
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Faixa</th>
+                        <th>Mín. Cartões</th>
+                        <th>Média de Cartões</th>
+                        <th>Máx. Cartões</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {wheelResult.tier_estimates.map((tier) => (
+                        <tr key={tier.hits}>
+                          <th scope="row">{tier.hits} acertos</th>
+                          <td>{int(tier.min_cards)}</td>
+                          <td>{pct(tier.avg_cards)}</td>
+                          <td>{int(tier.max_cards)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
             <div className="combo-table" tabIndex={0}>
               <table>
                 <thead>

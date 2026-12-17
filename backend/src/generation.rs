@@ -57,6 +57,16 @@ struct Selectivity {
     estimated_space_pct: f64,
     warning: Option<String>,
 }
+#[derive(Clone, Debug, Default, Serialize)]
+struct BetHistoryMatch {
+    exact_times: usize,
+    exact_best_hits: Option<i64>,
+    exact_contests: Vec<i64>,
+    max_overlap: u8,
+    max_overlap_contest: Option<i64>,
+    pending_overlap: u8,
+    pending_contest: Option<i64>,
+}
 #[derive(Clone, Serialize)]
 struct BatchStats {
     avg_overlap: f64,
@@ -65,6 +75,10 @@ struct BatchStats {
     total_pairs: usize,
     covered_numbers: usize,
     number_counts: [usize; 25],
+    has_user_bets: bool,
+    novel_games: usize,
+    exact_repeated_games: usize,
+    pending_high_overlap_games: usize,
 }
 #[derive(Clone, Serialize)]
 struct Preview {
@@ -97,6 +111,7 @@ struct Game {
     historical_overlap: u8,
     historical_overlap_contest: Option<i64>,
     historical_overlap_numbers: Vec<u8>,
+    user_bet_history: Option<BetHistoryMatch>,
 }
 #[derive(Clone, Serialize)]
 struct Run {
@@ -182,6 +197,13 @@ struct WheelInput {
     max_games: Option<usize>,
 }
 #[derive(Serialize)]
+struct WheelTierEstimate {
+    hits: u8,
+    min_cards: usize,
+    avg_cards: f64,
+    max_cards: usize,
+}
+#[derive(Serialize)]
 struct WheelResponse {
     pool: Vec<u8>,
     guarantee: u8,
@@ -189,6 +211,9 @@ struct WheelResponse {
     covered_subsets: usize,
     coverage_pct: f64,
     estimated_cost_cents: i64,
+    tier_estimates: Vec<WheelTierEstimate>,
+    min_fixed_return_cents: i64,
+    avg_fixed_return_cents: i64,
     games: Vec<Vec<u8>>,
 }
 type Failure = (StatusCode, Json<serde_json::Value>);
@@ -1326,18 +1351,75 @@ async fn build_wheel(
                 }
             }
         }
+        // Exact hit distribution across every possible 15-subset inside the chosen pool
+        let mut min_c = [usize::MAX; 5]; // index 0=11, 1=12, 2=13, 3=14, 4=15
+        let mut max_c = [0usize; 5];
+        let mut sum_c = [0usize; 5];
+        let mut min_fixed_ret = i64::MAX;
+        let mut sum_fixed_ret = 0i128;
+        for &target in &all_masks {
+            let mut row = [0usize; 5];
+            for &card in &chosen_masks {
+                let h = (target & card).count_ones() as usize;
+                if (11..=15).contains(&h) {
+                    row[h - 11] += 1;
+                }
+            }
+            for k in 0..5 {
+                min_c[k] = min_c[k].min(row[k]);
+                max_c[k] = max_c[k].max(row[k]);
+                sum_c[k] += row[k];
+            }
+            let fixed_ret = (row[0] as i64) * (2 * unit_price)
+                + (row[1] as i64) * (4 * unit_price)
+                + (row[2] as i64) * (10 * unit_price);
+            min_fixed_ret = min_fixed_ret.min(fixed_ret);
+            sum_fixed_ret += i128::from(fixed_ret);
+        }
+        let tier_estimates: Vec<WheelTierEstimate> = (0..5)
+            .map(|k| WheelTierEstimate {
+                hits: (k + 11) as u8,
+                min_cards: if total > 0 { min_c[k] } else { 0 },
+                avg_cards: if total > 0 {
+                    sum_c[k] as f64 / total as f64
+                } else {
+                    0.0
+                },
+                max_cards: max_c[k],
+            })
+            .collect();
+        let min_fixed_return_cents = if total > 0 { min_fixed_ret } else { 0 };
+        let avg_fixed_return_cents = if total > 0 {
+            (sum_fixed_ret / total as i128) as i64
+        } else {
+            0
+        };
         let mut games: Vec<Vec<u8>> = chosen_masks
             .into_iter()
             .map(|m| (1u8..=25).filter(|n| (m & (1u32 << (n - 1))) != 0).collect())
             .collect();
         games.sort_unstable();
         let covered_subsets = total - remaining;
-        (total, covered_subsets, games)
+        (
+            total,
+            covered_subsets,
+            tier_estimates,
+            min_fixed_return_cents,
+            avg_fixed_return_cents,
+            games,
+        )
     })
     .await
     .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "Falha ao calcular fechamento."))?;
 
-    let (total_subsets, covered_subsets, games) = result;
+    let (
+        total_subsets,
+        covered_subsets,
+        tier_estimates,
+        min_fixed_return_cents,
+        avg_fixed_return_cents,
+        games,
+    ) = result;
     let estimated_cost_cents = unit_price * games.len() as i64;
     let coverage_pct = if total_subsets > 0 {
         covered_subsets as f64 * 100.0 / total_subsets as f64
@@ -1351,6 +1433,9 @@ async fn build_wheel(
         covered_subsets,
         coverage_pct,
         estimated_cost_cents,
+        tier_estimates,
+        min_fixed_return_cents,
+        avg_fixed_return_cents,
         games,
     }))
 }
@@ -1882,7 +1967,35 @@ fn estimate_selectivity(p: &Preview, all: &BTreeMap<i64, Draw>) -> Selectivity {
     }
 }
 
-fn compute_batch_stats(games: &[Game]) -> Option<BatchStats> {
+fn match_user_bets(mask: u32, user_bets: &[(i64, u32, Option<i64>)]) -> Option<BetHistoryMatch> {
+    if user_bets.is_empty() {
+        return None;
+    }
+    let mut out = BetHistoryMatch::default();
+    for &(contest, bet_mask, hits) in user_bets {
+        let ov = (mask & bet_mask).count_ones() as u8;
+        if bet_mask == mask {
+            out.exact_times += 1;
+            if out.exact_contests.len() < 5 {
+                out.exact_contests.push(contest);
+            }
+            if let Some(h) = hits {
+                out.exact_best_hits = Some(out.exact_best_hits.map_or(h, |best| best.max(h)));
+            }
+        }
+        if ov > out.max_overlap {
+            out.max_overlap = ov;
+            out.max_overlap_contest = Some(contest);
+        }
+        if hits.is_none() && ov > out.pending_overlap {
+            out.pending_overlap = ov;
+            out.pending_contest = Some(contest);
+        }
+    }
+    Some(out)
+}
+
+fn compute_batch_stats(games: &[Game], has_user_bets: bool) -> Option<BatchStats> {
     if games.is_empty() {
         return None;
     }
@@ -1919,6 +2032,19 @@ fn compute_batch_stats(games: &[Game]) -> Option<BatchStats> {
     } else {
         0.0
     };
+    let novel_games = games
+        .iter()
+        .filter(|g| g.user_bet_history.as_ref().is_none_or(|h| h.exact_times == 0))
+        .count();
+    let exact_repeated_games = games.len().saturating_sub(novel_games);
+    let pending_high_overlap_games = games
+        .iter()
+        .filter(|g| {
+            g.user_bet_history
+                .as_ref()
+                .is_some_and(|h| h.pending_overlap >= 13)
+        })
+        .count();
     Some(BatchStats {
         avg_overlap,
         max_overlap: max_ov,
@@ -1926,6 +2052,10 @@ fn compute_batch_stats(games: &[Game]) -> Option<BatchStats> {
         total_pairs,
         covered_numbers,
         number_counts,
+        has_user_bets,
+        novel_games,
+        exact_repeated_games,
+        pending_high_overlap_games,
     })
 }
 
@@ -2060,6 +2190,7 @@ fn evaluate(numbers: &[u8], p: &Preview) -> Game {
         historical_overlap: 0,
         historical_overlap_contest: None,
         historical_overlap_numbers: vec![],
+        user_bet_history: None,
     }
 }
 fn value(g: &Game, k: &str) -> u16 {
@@ -2144,6 +2275,20 @@ async fn start(
         .await
         .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "Falha ao ler revisão."))?
         .revision;
+    let user_bets: Vec<(i64, u32, Option<i64>)> =
+        sqlx::query("SELECT contest, mask, hits FROM bets ORDER BY contest DESC")
+            .fetch_all(&e.storage.pool)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|row| {
+                let contest: i64 = row.try_get("contest").ok()?;
+                let mask: i64 = row.try_get("mask").ok()?;
+                let hits: Option<i64> = row.try_get("hits").ok()?;
+                Some((contest, mask as u32, hits))
+            })
+            .collect();
+    let has_user_bets = !user_bets.is_empty();
     let mut s = e.slot.lock().unwrap();
     if s.run.as_ref().is_some_and(|r| r.state == "running") {
         return Err(fail(
@@ -2281,6 +2426,7 @@ async fn start(
                 } else {
                     vec![]
                 };
+                g.user_bet_history = match_user_bets(mask, &user_bets);
                 accepted_masks.push(mask);
                 games.push(g);
                 if games.len() == p.rules.quantity {
@@ -2307,7 +2453,7 @@ async fn start(
             }
             .into();
             games.sort_unstable_by(|a, b| a.numbers.cmp(&b.numbers));
-            r.batch_stats = compute_batch_stats(&games);
+            r.batch_stats = compute_batch_stats(&games, has_user_bets);
             r.games = games;
             r.message = reason.into();
         }

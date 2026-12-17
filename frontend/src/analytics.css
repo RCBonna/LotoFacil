@@ -278,7 +278,7 @@
   margin-top: 8px;
 }
 .analysis-conclusion p {
-  max-width: 75ch;
+  max-width: none;
   font-size: 0.8125rem;
   color: var(--color-muted);
   margin-top: 12px;
@@ -297,7 +297,7 @@
   color: var(--color-link);
 }
 .analysis-definitions dl {
-  max-width: 75ch;
+  max-width: none;
 }
 .analysis-definitions dt {
   font-weight: 600;
@@ -412,7 +412,7 @@
   font-size: 0.8125rem;
 }
 .repetition-summary p {
-  max-width: 75ch;
+  max-width: none;
 }
 .repetition-summary p + p {
   margin-top: 8px;
@@ -1164,7 +1164,7 @@
 .bet-history-header p {
   font-size: 0.75rem;
   color: var(--color-muted);
-  max-width: 68ch;
+  max-width: none;
 }
 .bet-history-toolbar {
   display: flex;
