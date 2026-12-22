@@ -234,7 +234,10 @@ pub fn router(storage: Storage) -> Router<crate::jobs::Jobs> {
         .route("/generation/suggest", post(suggest))
         .route("/generation/palpite", post(palpite))
         .route("/generation/mch-stats", get(mch_stats))
-        .route("/generation/strategies", get(list_strategies).post(save_strategy))
+        .route(
+            "/generation/strategies",
+            get(list_strategies).post(save_strategy),
+        )
         .route("/generation/strategies/{id}/delete", post(delete_strategy))
         .route("/generation/wheel", post(build_wheel))
         .route("/generation", get(current).post(start))
@@ -417,10 +420,18 @@ fn parse_with_reference(text: &str) -> (Rules, WindowQuery, Vec<String>, ParsedR
                 && at(i + offset + 4) == "entre"
             {
                 let (matched, consumed) = if at(i + offset + 5) == "jogos" {
-                    let extra = if at(i + offset + 6) == "gerados" { 1 } else { 0 };
+                    let extra = if at(i + offset + 6) == "gerados" {
+                        1
+                    } else {
+                        0
+                    };
                     (true, offset + 6 + extra)
                 } else if at(i + offset + 5) == "os" && at(i + offset + 6) == "jogos" {
-                    let extra = if at(i + offset + 7) == "gerados" { 1 } else { 0 };
+                    let extra = if at(i + offset + 7) == "gerados" {
+                        1
+                    } else {
+                        0
+                    };
                     (true, offset + 7 + extra)
                 } else {
                     (false, 0)
@@ -785,7 +796,9 @@ pub(crate) fn synthesize_profile(
     revision: i64,
 ) -> Result<SynthesizedProfile, String> {
     if all.is_empty() {
-        return Err("Importe o histórico de concursos antes de sintetizar regras pelas análises.".into());
+        return Err(
+            "Importe o histórico de concursos antes de sintetizar regras pelas análises.".into(),
+        );
     }
     let query = WindowQuery {
         window: Some("last".into()),
@@ -1030,8 +1043,8 @@ async fn palpite(
             "Falha ao consultar histórico.",
         )
     })?;
-    let profile = synthesize_profile(&all, 30, revision)
-        .map_err(|m| fail(StatusCode::BAD_REQUEST, m))?;
+    let profile =
+        synthesize_profile(&all, 30, revision).map_err(|m| fail(StatusCode::BAD_REQUEST, m))?;
     let strict_bounds = profile.bounds;
     let analysis = profile.analysis;
 
@@ -1249,7 +1262,12 @@ async fn save_strategy(
     .bind(name)
     .fetch_one(&e.storage.pool)
     .await
-    .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "Falha ao recuperar estratégia."))?;
+    .map_err(|_| {
+        fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Falha ao recuperar estratégia.",
+        )
+    })?;
     Ok(Json(SavedStrategy {
         id: row.try_get("id").unwrap_or_default(),
         name: row.try_get("name").unwrap_or_default(),
@@ -1267,8 +1285,15 @@ async fn delete_strategy(
         .bind(&id)
         .execute(&e.storage.pool)
         .await
-        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "Falha ao excluir estratégia."))?;
-    Ok(Json(serde_json::json!({ "deleted": res.rows_affected() > 0 })))
+        .map_err(|_| {
+            fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Falha ao excluir estratégia.",
+            )
+        })?;
+    Ok(Json(
+        serde_json::json!({ "deleted": res.rows_affected() > 0 }),
+    ))
 }
 
 async fn build_wheel(
@@ -1303,11 +1328,12 @@ async fn build_wheel(
     .ok()
     .flatten()
     .unwrap_or(350);
-    let (revision, all) = e
-        .storage
-        .snapshot()
-        .await
-        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "Falha ao ler histórico local."))?;
+    let (revision, all) = e.storage.snapshot().await.map_err(|_| {
+        fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Falha ao ler histórico local.",
+        )
+    })?;
     let user_bets: Vec<(i64, u32, Option<i64>)> =
         sqlx::query("SELECT contest, mask, hits FROM bets ORDER BY contest DESC")
             .fetch_all(&e.storage.pool)
@@ -1331,7 +1357,9 @@ async fn build_wheel(
         let mut all_masks = Vec::with_capacity(total);
         for rank in 0..total {
             let comb_nums = unrank(&pool_clone, rank, 15);
-            let m = comb_nums.iter().fold(0u32, |acc, &n| acc | (1u32 << (n - 1)));
+            let m = comb_nums
+                .iter()
+                .fold(0u32, |acc, &n| acc | (1u32 << (n - 1)));
             all_masks.push(m);
         }
         let mut covered = vec![false; total];
@@ -1423,7 +1451,11 @@ async fn build_wheel(
         };
         let mut games: Vec<Vec<u8>> = chosen_masks
             .into_iter()
-            .map(|m| (1u8..=25).filter(|n| (m & (1u32 << (n - 1))) != 0).collect())
+            .map(|m| {
+                (1u8..=25)
+                    .filter(|n| (m & (1u32 << (n - 1))) != 0)
+                    .collect()
+            })
             .collect();
         games.sort_unstable();
 
@@ -1518,7 +1550,12 @@ async fn build_wheel(
         )
     })
     .await
-    .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "Falha ao calcular fechamento."))?;
+    .map_err(|_| {
+        fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Falha ao calcular fechamento.",
+        )
+    })?;
 
     let (
         total_subsets,
@@ -1987,13 +2024,10 @@ fn estimate_selectivity(p: &Preview, all: &BTreeMap<i64, Draw>) -> Selectivity {
                 _ => {
                     if let Some(r) = k.strip_prefix("row").and_then(|s| s.parse::<usize>().ok()) {
                         Some(ind.rows[r - 1])
-                    } else if let Some(c) = k
-                        .strip_prefix("column")
-                        .and_then(|s| s.parse::<usize>().ok())
-                    {
-                        Some(ind.columns[c - 1])
                     } else {
-                        None
+                        k.strip_prefix("column")
+                            .and_then(|s| s.parse::<usize>().ok())
+                            .map(|c| ind.columns[c - 1])
                     }
                 }
             };
@@ -2148,7 +2182,11 @@ fn compute_batch_stats(games: &[Game], has_user_bets: bool) -> Option<BatchStats
     };
     let novel_games = games
         .iter()
-        .filter(|g| g.user_bet_history.as_ref().is_none_or(|h| h.exact_times == 0))
+        .filter(|g| {
+            g.user_bet_history
+                .as_ref()
+                .is_none_or(|h| h.exact_times == 0)
+        })
         .count();
     let exact_repeated_games = games.len().saturating_sub(novel_games);
     let pending_high_overlap_games = games
@@ -2228,12 +2266,7 @@ fn indicators_for_slice(contest: i64, numbers: &[u8], previous: Option<&Draw>) -
         max_gap: 0,
         longest_run: 1,
         consecutive_pairs: 0,
-        repeated: previous.map(|p| {
-            numbers
-                .iter()
-                .filter(|n| p.numbers.contains(n))
-                .count() as u16
-        }),
+        repeated: previous.map(|p| numbers.iter().filter(|n| p.numbers.contains(n)).count() as u16),
         rows: [0; 5],
         columns: [0; 5],
         quadrants: [0; 4],
@@ -2695,10 +2728,7 @@ pub(crate) fn backtest_games(request: TrialRequest<'_>) -> Result<Trial, String>
         estimated_total_cost_cents: 0,
     };
     let fast = FastFilter::from_preview(&p);
-    let fixed_mask = rules
-        .fixed
-        .iter()
-        .fold(0u32, |m, &n| m | (1u32 << (n - 1)));
+    let fixed_mask = rules.fixed.iter().fold(0u32, |m, &n| m | (1u32 << (n - 1)));
     let rev_history: Vec<u32> = p.history_draws.iter().rev().map(|&(_, m)| m).collect();
     let pool: Vec<u8> = (1..=25)
         .filter(|n| !rules.fixed.contains(n) && !rules.excluded.contains(n))

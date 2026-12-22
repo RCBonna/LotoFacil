@@ -116,32 +116,32 @@ fn resolve_frontend_dir() -> PathBuf {
             return PathBuf::from(trimmed);
         }
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(exe_dir) = exe.parent() {
-            let web = exe_dir.join("web");
-            if web.join("index.html").is_file() {
-                return web;
-            }
-            let dist = exe_dir.join("frontend").join("dist");
-            if dist.join("index.html").is_file() {
-                return dist;
-            }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(exe_dir) = exe.parent()
+    {
+        let web = exe_dir.join("web");
+        if web.join("index.html").is_file() {
+            return web;
+        }
+        let dist = exe_dir.join("frontend").join("dist");
+        if dist.join("index.html").is_file() {
+            return dist;
         }
     }
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../frontend/dist")
 }
 
 fn resolve_seed_workbook() -> Option<PathBuf> {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(exe_dir) = exe.parent() {
-            for candidate in [
-                exe_dir.join("Lotofácil.xlsx"),
-                exe_dir.join("Lotofacil.xlsx"),
-                exe_dir.join("Docs").join("Lotofácil.xlsx"),
-            ] {
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(exe_dir) = exe.parent()
+    {
+        for candidate in [
+            exe_dir.join("Lotofácil.xlsx"),
+            exe_dir.join("Lotofacil.xlsx"),
+            exe_dir.join("Docs").join("Lotofácil.xlsx"),
+        ] {
+            if candidate.is_file() {
+                return Some(candidate);
             }
         }
     }

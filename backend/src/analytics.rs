@@ -216,7 +216,7 @@ fn hyper_set_size(key: &str) -> Option<usize> {
         _ => key
             .strip_prefix("end")
             .and_then(|d| d.parse::<usize>().ok())
-            .map(|d| if d >= 1 && d <= 5 { 3 } else { 2 }),
+            .map(|d| if (1..=5).contains(&d) { 3 } else { 2 }),
     }
 }
 
@@ -325,9 +325,8 @@ fn metric(key: &str, values: impl Iterator<Item = u16>) -> Metric {
         distribution: bins
             .into_iter()
             .map(|(value, count)| {
-                let theo = set_size.map(|k_size| {
-                    hypergeometric_prob(25, k_size, 15, usize::from(value)) * 100.0
-                });
+                let theo = set_size
+                    .map(|k_size| hypergeometric_prob(25, k_size, 15, usize::from(value)) * 100.0);
                 let z = theo.and_then(|tp| {
                     if samples == 0 {
                         return None;
@@ -411,12 +410,7 @@ fn aggregate(items: &[DrawIndicators]) -> Aggregate {
             })
             .collect(),
         endings: (0..10)
-            .map(|i| {
-                metric(
-                    &format!("end{i}"),
-                    items.iter().map(move |x| x.endings[i]),
-                )
-            })
+            .map(|i| metric(&format!("end{i}"), items.iter().map(move |x| x.endings[i])))
             .collect(),
         line_extremes: LineExtremes {
             zero_rows,

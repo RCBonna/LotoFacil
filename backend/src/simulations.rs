@@ -539,12 +539,21 @@ async fn list_saved(State(e): State<Engine>) -> Result<Json<Vec<SavedSimulation>
             text: row.try_get("text").unwrap_or_default(),
             total_games: row.try_get::<i64, _>("total_games").unwrap_or(0).max(0) as usize,
             compared: row.try_get::<i64, _>("compared").unwrap_or(0).max(0) as usize,
-            strategy: serde_json::from_str(&row.try_get::<String, _>("strategy_json").unwrap_or_default())
-                .unwrap_or_default(),
-            baseline: serde_json::from_str(&row.try_get::<String, _>("baseline_json").unwrap_or_default())
-                .unwrap_or_default(),
-            expected: serde_json::from_str(&row.try_get::<String, _>("expected_json").unwrap_or_default())
-                .unwrap_or_default(),
+            strategy: serde_json::from_str(
+                &row.try_get::<String, _>("strategy_json")
+                    .unwrap_or_default(),
+            )
+            .unwrap_or_default(),
+            baseline: serde_json::from_str(
+                &row.try_get::<String, _>("baseline_json")
+                    .unwrap_or_default(),
+            )
+            .unwrap_or_default(),
+            expected: serde_json::from_str(
+                &row.try_get::<String, _>("expected_json")
+                    .unwrap_or_default(),
+            )
+            .unwrap_or_default(),
             paid_cents: row.try_get("paid_cents").unwrap_or(0),
             strategy_gain_cents: row.try_get("strategy_gain_cents").unwrap_or(0),
             baseline_gain_cents: row.try_get("baseline_gain_cents").unwrap_or(0),
@@ -611,6 +620,13 @@ async fn delete_saved(
         .bind(&id)
         .execute(&e.storage.pool)
         .await
-        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "Falha ao excluir simulação."))?;
-    Ok(Json(serde_json::json!({ "deleted": res.rows_affected() > 0 })))
+        .map_err(|_| {
+            fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Falha ao excluir simulação.",
+            )
+        })?;
+    Ok(Json(
+        serde_json::json!({ "deleted": res.rows_affected() > 0 }),
+    ))
 }

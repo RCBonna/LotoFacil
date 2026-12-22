@@ -986,10 +986,10 @@ async fn list(State(jobs): State<Jobs>, Query(query): Query<List>) -> ApiResult<
                 tiers_json.as_deref(),
             )
         });
-        let row_gain_cents = prize_cents.unwrap_or_else(|| {
-            detail.as_ref().map_or(0, |d| d.gain_cents)
-        });
-        let prize_pending = prize_cents.is_none() && detail.as_ref().is_some_and(|d| d.prize_pending);
+        let row_gain_cents =
+            prize_cents.unwrap_or_else(|| detail.as_ref().map_or(0, |d| d.gain_cents));
+        let prize_pending =
+            prize_cents.is_none() && detail.as_ref().is_some_and(|d| d.prize_pending);
         let prize_breakdown = detail.map(|d| d.breakdown).unwrap_or_default();
         rows.push(json!({
             "id": row.try_get::<String, _>("id").map_err(db_error)?,
@@ -1202,7 +1202,10 @@ async fn profile(State(jobs): State<Jobs>) -> ApiResult<Value> {
          FROM bets b LEFT JOIN results r ON r.contest = b.contest
          ORDER BY b.contest ASC, b.id ASC"
     );
-    let rows = sqlx::query(&sql).fetch_all(&mut *tx).await.map_err(db_error)?;
+    let rows = sqlx::query(&sql)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
 
     let mut obs_hits = [0usize; 16];
@@ -1381,9 +1384,9 @@ async fn profile(State(jobs): State<Jobs>) -> ApiResult<Value> {
         .map(|(contest, masks)| {
             let mut num_counts = [0usize; 25];
             for &m in &masks {
-                for i in 0..25 {
+                for (i, count) in num_counts.iter_mut().enumerate() {
                     if (m & (1u32 << i)) != 0 {
-                        num_counts[i] += 1;
+                        *count += 1;
                     }
                 }
             }
@@ -1444,7 +1447,10 @@ async fn check_history(
     let mut best_hits = 0u32;
     let mut best_contests: Vec<i64> = Vec::new();
     for draw in all.values() {
-        let dm = draw.numbers.iter().fold(0u32, |m, &n| m | (1u32 << (n - 1)));
+        let dm = draw
+            .numbers
+            .iter()
+            .fold(0u32, |m, &n| m | (1u32 << (n - 1)));
         let h = (mask & dm).count_ones();
         bins[h as usize] += 1;
         if h > best_hits {
@@ -1520,12 +1526,13 @@ async fn last_contest_games(State(jobs): State<Jobs>) -> ApiResult<Value> {
     let Some(contest) = latest else {
         return Ok(Json(json!({ "contest": null, "games": [] })));
     };
-    let raw_rows: Vec<String> =
-        sqlx::query_scalar("SELECT numbers FROM bets WHERE contest = ? ORDER BY created_at ASC, id ASC")
-            .bind(contest)
-            .fetch_all(&jobs.storage.pool)
-            .await
-            .map_err(db_error)?;
+    let raw_rows: Vec<String> = sqlx::query_scalar(
+        "SELECT numbers FROM bets WHERE contest = ? ORDER BY created_at ASC, id ASC",
+    )
+    .bind(contest)
+    .fetch_all(&jobs.storage.pool)
+    .await
+    .map_err(db_error)?;
     let games: Vec<Vec<u8>> = raw_rows
         .into_iter()
         .filter_map(|s| serde_json::from_str(&s).ok())
