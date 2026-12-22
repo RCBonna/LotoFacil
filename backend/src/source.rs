@@ -5,11 +5,13 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 pub const MAX_FILE: usize = 10 * 1024 * 1024;
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct NextContest {
     pub contest: i64,
     pub draw_date: String,
     pub latest_contest: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimated_prize_cents: Option<i64>,
     pub source: String,
 }
 #[derive(Clone)]
@@ -45,28 +47,7 @@ impl Caixa {
         let base = self.base(&cancel).await?;
         let url = format!("{base}/api/lotofacil");
         let bytes = self.bytes(&url, &cancel).await?;
-        #[derive(Deserialize)]
-        struct NextPayload {
-            numero: i64,
-            #[serde(rename = "numeroConcursoProximo")]
-            next: i64,
-            #[serde(rename = "dataProximoConcurso")]
-            date: String,
-        }
-        let payload: NextPayload = serde_json::from_slice(&bytes)
-            .map_err(|_| "A Caixa não informou o próximo concurso e sua data.".to_string())?;
-        if !(1..1_000_000).contains(&payload.numero)
-            || payload.next <= payload.numero
-            || payload.next > 1_000_000
-        {
-            return Err("Próximo concurso oficial inválido. Tente consultar novamente.".into());
-        }
-        Ok(NextContest {
-            contest: payload.next,
-            draw_date: crate::domain::parse_date(&payload.date)?,
-            latest_contest: payload.numero,
-            source: url,
-        })
+        decode_next(&bytes, url)
     }
     pub fn new() -> Result<Self, reqwest::Error> {
         Ok(Self {
@@ -196,6 +177,38 @@ fn validate_base(base: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn decode_next(bytes: &[u8], source: String) -> Result<NextContest, String> {
+    #[derive(Deserialize)]
+    struct NextPayload {
+        numero: i64,
+        #[serde(rename = "numeroConcursoProximo")]
+        next: i64,
+        #[serde(rename = "dataProximoConcurso")]
+        date: String,
+        #[serde(default, rename = "valorEstimadoProximoConcurso")]
+        estimated_prize: Option<f64>,
+    }
+    let payload: NextPayload = serde_json::from_slice(bytes)
+        .map_err(|_| "A Caixa não informou o próximo concurso e sua data.".to_string())?;
+    if !(1..1_000_000).contains(&payload.numero)
+        || payload.next <= payload.numero
+        || payload.next > 1_000_000
+    {
+        return Err("Próximo concurso oficial inválido. Tente consultar novamente.".into());
+    }
+    let estimated_prize_cents = payload
+        .estimated_prize
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .map(|value| (value * 100.0).round() as i64);
+    Ok(NextContest {
+        contest: payload.next,
+        draw_date: crate::domain::parse_date(&payload.date)?,
+        latest_contest: payload.numero,
+        estimated_prize_cents,
+        source,
+    })
+}
+
 fn decode(bytes: &[u8]) -> Result<Draw, String> {
     let payload: Payload = serde_json::from_slice(bytes)
         .map_err(|_| "Resultado oficial em formato inesperado.".to_string())?;
@@ -265,6 +278,25 @@ mod tests {
         .unwrap();
         assert_eq!(accumulated.prize_15_cents, None);
         assert_eq!(accumulated.prize_14_cents, Some(189_635));
+    }
+    #[test]
+    fn decodes_next_contest_estimated_prize() {
+        let next = decode_next(
+            br#"{"numero":3860,"numeroConcursoProximo":3861,"dataProximoConcurso":"22/12/2026","valorEstimadoProximoConcurso":1800000.5}"#,
+            "https://servicebus3.caixa.gov.br/portaldeloterias/api/lotofacil".into(),
+        )
+        .unwrap();
+        assert_eq!(next.contest, 3861);
+        assert_eq!(next.latest_contest, 3860);
+        assert_eq!(next.draw_date, "2026-12-22");
+        assert_eq!(next.estimated_prize_cents, Some(180_000_050));
+
+        let without_estimate = decode_next(
+            br#"{"numero":3860,"numeroConcursoProximo":3861,"dataProximoConcurso":"22/12/2026","valorEstimadoProximoConcurso":0.0}"#,
+            "https://servicebus3.caixa.gov.br/portaldeloterias/api/lotofacil".into(),
+        )
+        .unwrap();
+        assert_eq!(without_estimate.estimated_prize_cents, None);
     }
     #[tokio::test]
     async fn http_failure_and_cancellation_are_recoverable() {

@@ -58,6 +58,24 @@ for (const width of [390, 768, 1440])
     await expect(page.getByRole('button', { name: 'Exportar CSV' })).toBeEnabled();
     await expect(page.getByRole('status').filter({ hasText: '10 de 10 jogos' })).toBeVisible();
     expect(await page.locator('.generation-output tbody tr').count()).toBe(10);
+    const batch1Games = await page
+      .locator('.generation-output tbody tr .generated-ticket')
+      .allInnerTexts();
+    const nextBatchBtn = page.getByRole('button', { name: 'Outro Lote', exact: true });
+    await expect(nextBatchBtn).toBeEnabled();
+    await nextBatchBtn.click();
+    await expect(
+      page.getByRole('status').filter({ hasText: /Lote 2 .*10 de 10 jogos/ })
+    ).toBeVisible();
+    const batch2Games = await page
+      .locator('.generation-output tbody tr .generated-ticket')
+      .allInnerTexts();
+    expect(batch2Games).toHaveLength(10);
+    const batch1Set = new Set(batch1Games.map((t) => t.replace(/^\d+\.\s*/, '').trim()));
+    const overlapCount = batch2Games.filter((t) =>
+      batch1Set.has(t.replace(/^\d+\.\s*/, '').trim())
+    ).length;
+    expect(overlapCount).toBe(0);
     const gameSelection = page.getByLabel('Selecionar jogo 1 para registrar aposta');
     const secondGameSelection = page.getByLabel('Selecionar jogo 2 para registrar aposta');
     await expect(gameSelection).not.toBeChecked();

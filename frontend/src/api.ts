@@ -21,6 +21,13 @@ export interface PrizeTier {
   winners: number;
   prize_cents: number;
 }
+export interface NextContest {
+  contest: number;
+  draw_date: string;
+  latest_contest: number;
+  estimated_prize_cents?: number | null;
+  source: string;
+}
 export interface Draw {
   draw_date?: string | null;
   contest: number;

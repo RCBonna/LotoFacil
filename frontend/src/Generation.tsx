@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { request } from './api';
 import { RegisterBets } from './Bets';
 import type { Analysis, Connection, WindowInfo, DrawIndicators, MchStats } from './api';
@@ -108,6 +109,9 @@ interface Run {
   state: string;
   preview: Preview;
   checked: number;
+  total_checked?: number;
+  batch_number?: number;
+  can_next_batch?: boolean;
   space: number;
   games: Game[];
   batch_stats?: BatchStats | null;
@@ -840,6 +844,28 @@ export function Generation({ connection }: { connection: Connection }) {
       setError(e instanceof Error ? e.message : 'Falha ao cancelar.');
     }
   }
+  async function nextBatch() {
+    if (!run || !run.can_next_batch || running || busy || !online) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await request('/generation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: run.preview.id, next_batch: true }),
+      });
+      setSelectedGames([]);
+      setPage(0);
+      setTicketTarget((prev) => (prev?.source === 'run' ? null : prev));
+      setFollowRun(true);
+      setEpoch((e) => e + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao gerar outro lote.');
+    } finally {
+      setBusy(false);
+    }
+  }
   async function copy() {
     if (!run) return;
     try {
@@ -1306,6 +1332,7 @@ export function Generation({ connection }: { connection: Connection }) {
                     : undefined
                 }
               >
+                {(run.batch_number ?? 1) > 1 ? `Lote ${run.batch_number} · ` : ''}
                 {run.message} {int(run.games.length)} de {int(run.preview.rules.quantity)} jogos.
               </p>
             </div>
@@ -1316,6 +1343,25 @@ export function Generation({ connection }: { connection: Connection }) {
                 </button>
               ) : (
                 <>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    disabled={
+                      !online ||
+                      busy ||
+                      !run.can_next_batch ||
+                      run.preview.revision !== connection.summary?.revision
+                    }
+                    title={
+                      run.can_next_batch
+                        ? 'Buscar outro lote com jogos diferentes mantendo as mesmas regras'
+                        : 'Não há outro lote disponível para estas regras'
+                    }
+                    onClick={() => void nextBatch()}
+                  >
+                    <RefreshCw size={14} aria-hidden="true" />
+                    Outro Lote
+                  </button>
                   <button
                     className="button button-secondary"
                     disabled={!run.games.length}

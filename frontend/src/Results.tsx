@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { request } from './api';
-import type { Connection, Job, ResultsPage, Draw } from './api';
+import type { Connection, Job, NextContest, ResultsPage, Draw } from './api';
 
 const busyStates = ['running', 'applying', 'cancelling'];
 const hasReviewItems = (current: Job | null) =>
@@ -46,6 +46,8 @@ const importDate = (value?: string | null) =>
 const number = (value: number) => value.toLocaleString('pt-BR');
 const money = (cents: number) =>
   (cents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const brl = (cents: number) =>
+  (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 export function Results({
   connection,
@@ -66,6 +68,10 @@ export function Results({
   const [selectedDraw, setSelectedDraw] = useState<Draw | null>(null);
   const [fetchingPrizes, setFetchingPrizes] = useState(false);
   const [prizeError, setPrizeError] = useState('');
+  const [nextContest, setNextContest] = useState<NextContest | null>(null);
+  const [nextLoading, setNextLoading] = useState(false);
+  const [nextError, setNextError] = useState(false);
+  const [nextEpoch, setNextEpoch] = useState(0);
   const [backingUp, setBackingUp] = useState(false);
   const [backupNotice, setBackupNotice] = useState('');
   const [importNotice, setImportNotice] = useState('');
@@ -102,6 +108,32 @@ export function Results({
       clearTimeout(timer);
     };
   }, [online]);
+
+  useEffect(() => {
+    if (!online) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 12000);
+    setNextLoading(true);
+    setNextError(false);
+    void request<NextContest>('/bets/next', { signal: controller.signal })
+      .then((value) => {
+        if (!controller.signal.aborted) {
+          setNextContest(value);
+          setNextError(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setNextError(true);
+      })
+      .finally(() => {
+        clearTimeout(timer);
+        if (!controller.signal.aborted) setNextLoading(false);
+      });
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [online, summary?.revision, nextEpoch]);
 
   useEffect(() => {
     if (!job || !busyStates.includes(job.state)) return;
@@ -880,6 +912,39 @@ export function Results({
               </p>
             </div>
           )}
+          <section className="board-next-prize" aria-label="Estimativa do próximo concurso">
+            <h3>
+              {nextContest ? `Próximo · Concurso ${nextContest.contest}` : 'Próximo Concurso'}
+            </h3>
+            {nextLoading && !nextContest ? (
+              <p className="board-next-meta">Consultando estimativa…</p>
+            ) : nextContest?.estimated_prize_cents ? (
+              <>
+                <p className="board-next-value">{brl(nextContest.estimated_prize_cents)}</p>
+                <p className="board-next-meta">
+                  {drawDate(nextContest.draw_date)} · estimativa Caixa
+                </p>
+              </>
+            ) : nextContest ? (
+              <p className="board-next-meta">
+                {drawDate(nextContest.draw_date)} · valor não informado pela Caixa
+              </p>
+            ) : (
+              <p className="board-next-meta">
+                {nextError ? 'Estimativa indisponível no momento.' : 'Aguardando conexão.'}
+              </p>
+            )}
+            {nextError && (
+              <button
+                type="button"
+                className="text-button board-next-retry"
+                disabled={nextLoading || !online}
+                onClick={() => setNextEpoch((previous) => previous + 1)}
+              >
+                Tentar novamente
+              </button>
+            )}
+          </section>
         </aside>
       </div>
       <section className="data-section" aria-labelledby="data-heading">

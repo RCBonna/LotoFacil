@@ -119,6 +119,9 @@ struct Run {
     state: String,
     preview: Preview,
     checked: usize,
+    total_checked: usize,
+    batch_number: usize,
+    can_next_batch: bool,
     space: usize,
     games: Vec<Game>,
     batch_stats: Option<BatchStats>,
@@ -151,6 +154,8 @@ struct Text {
 #[derive(Deserialize)]
 struct Confirm {
     id: String,
+    #[serde(default)]
+    next_batch: bool,
 }
 #[derive(Default, Deserialize)]
 struct SuggestInput {
@@ -2405,12 +2410,37 @@ async fn start(
             "Já existe uma geração em andamento.",
         ));
     }
-    let p = s.preview.clone().filter(|p| p.id == c.id).ok_or_else(|| {
-        fail(
-            StatusCode::CONFLICT,
-            "Revise o texto novamente; a revisão expirou.",
+    let (p, prior_checked, batch_number) = if c.next_batch {
+        let prev_run = s
+            .run
+            .as_ref()
+            .filter(|r| r.preview.id == c.id)
+            .ok_or_else(|| {
+                fail(
+                    StatusCode::CONFLICT,
+                    "Nenhum lote anterior encontrado para continuar.",
+                )
+            })?;
+        if !prev_run.can_next_batch || prev_run.total_checked >= prev_run.space {
+            return Err(fail(
+                StatusCode::CONFLICT,
+                "Não há mais candidatos disponíveis para um novo lote com estas regras.",
+            ));
+        }
+        (
+            prev_run.preview.clone(),
+            prev_run.total_checked,
+            prev_run.batch_number + 1,
         )
-    })?;
+    } else {
+        let p = s.preview.clone().filter(|p| p.id == c.id).ok_or_else(|| {
+            fail(
+                StatusCode::CONFLICT,
+                "Revise o texto novamente; a revisão expirou.",
+            )
+        })?;
+        (p, 0usize, 1usize)
+    };
     if !p.issues.is_empty() || p.revision != revision {
         return Err(fail(
             StatusCode::CONFLICT,
@@ -2422,6 +2452,12 @@ async fn start(
         .collect();
     let slots = usize::from(p.rules.numbers_per_game) - p.rules.fixed.len();
     let space = choose(pool.len(), slots);
+    if prior_checked >= space {
+        return Err(fail(
+            StatusCode::CONFLICT,
+            "Universo disponível esgotado; não é possível gerar outro lote.",
+        ));
+    }
     let id = uuid::Uuid::new_v4().to_string();
     s.stop = Arc::default();
     let stop = s.stop.clone();
@@ -2430,6 +2466,9 @@ async fn start(
         state: "running".into(),
         preview: p.clone(),
         checked: 0,
+        total_checked: prior_checked,
+        batch_number,
+        can_next_batch: false,
         space,
         games: vec![],
         batch_stats: None,
@@ -2439,11 +2478,13 @@ async fn start(
     tokio::task::spawn_blocking(move || {
         let started = Instant::now();
         let hash = seed(&p.seed);
-        let mut rank = hash as usize % space;
+        let start_rank = hash as usize % space;
         let mut step = ((hash >> 32) as usize % space).max(1);
         while gcd(step, space) != 1 {
             step += 1
         }
+        let mut rank = ((start_rank as u128 + (prior_checked as u128) * (step as u128))
+            % (space as u128)) as usize;
         let fast = FastFilter::from_preview(&p);
         let fixed_mask = p
             .rules
@@ -2456,7 +2497,7 @@ async fn start(
         let mut checked = 0;
         let mut games = Vec::with_capacity(p.rules.quantity);
         let mut reason = "Universo disponível esgotado; as regras não permitem mais jogos.";
-        while checked < space {
+        while prior_checked + checked < space {
             if stop.load(Ordering::Relaxed) {
                 reason = "Geração cancelada; jogos já encontrados preservados.";
                 break;
@@ -2553,7 +2594,12 @@ async fn start(
         let mut s = e.slot.lock().unwrap();
         if let Some(r) = s.run.as_mut() {
             r.checked = checked;
-            r.state = if stop.load(Ordering::Relaxed) {
+            r.total_checked = prior_checked + checked;
+            r.batch_number = batch_number;
+            let was_stopped = stop.load(Ordering::Relaxed);
+            r.can_next_batch =
+                !was_stopped && games.len() == p.rules.quantity && r.total_checked < space;
+            r.state = if was_stopped {
                 "cancelled"
             } else if games.len() == p.rules.quantity {
                 "completed"

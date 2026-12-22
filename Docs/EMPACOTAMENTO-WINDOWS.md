@@ -79,3 +79,14 @@ O script [scripts/package-portable.mjs](../scripts/package-portable.mjs) cria a 
 - `Lotofácil.xlsx` (incluído automaticamente se existir em `Docs/Lotofácil.xlsx`)
 
 > O banco pessoal `%LOCALAPPDATA%\LotoFacil\lotofacil.db` **nunca** é incluído no pacote portátil. No computador de destino, ele é criado automaticamente fora do OneDrive e o usuário pode importar os resultados oficiais diretamente na aba **Resultados** (**Importar Histórico Oficial**).
+
+## 7. Script `Backup-LotoFacil.ps1` (Pacote Portátil e Backup Sob Demanda)
+
+Para gerar o pacote portátil ou um backup completo para novo computador a qualquer momento sem lembrar dos comandos, utilize [Backup-LotoFacil.ps1](../Backup-LotoFacil.ps1):
+
+- **Modo interativo:** `.\Backup-LotoFacil.ps1` abre um menu com 4 opções:
+  1. **Pacote Portátil do App** (`.local\dist\LotoFacil-Portatil-AAAA-MM-DD.zip`, sem dados pessoais).
+  2. **Pacote Completo para Novo PC** (`%LOCALAPPDATA%\LotoFacil\backups\LotoFacil-NovoPC-AAAA-MM-DD-HHMM.zip`, fora do OneDrive, com o app + `backup-dados\lotofacil.db` consistente via `VACUUM INTO` + `Restaurar-Dados.bat`).
+  3. **Somente Backup do Banco SQLite** (`.db` consistente em `%LOCALAPPDATA%\LotoFacil\backups\`).
+  4. **Recompilar App e gerar Pacote Portátil limpo**.
+- **Parâmetros diretos:** `-SomenteApp`, `-ComBanco`, `-SomenteBanco`, `-Compilar`, `-AbrirPasta`.
