@@ -21,7 +21,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|value| value.parse().ok())
         .unwrap_or(4780);
     let address = SocketAddr::new(host, port);
-    let frontend = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../frontend/dist");
+    let frontend = resolve_frontend_dir();
     let data_dir = data_directory()?;
     std::fs::create_dir_all(&data_dir)?;
     let storage = lotofacil_server::storage::Storage::open(&data_dir.join("lotofacil.db")).await?;
@@ -38,7 +38,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 format!("Não foi possível iniciar em {address}: {error}"),
             )
         })?;
-    tracing::info!(%address, "LotoFácil disponível em http://{address}");
+    tracing::info!(%address, frontend = %frontend.display(), "LotoFácil disponível em http://{address}");
     axum::serve(listener, lotofacil_server::app(frontend, jobs))
         .with_graceful_shutdown(async {
             if let Err(error) = tokio::signal::ctrl_c().await {
@@ -66,13 +66,9 @@ async fn seed_default_data(storage: &lotofacil_server::storage::Storage) -> Resu
     if summary.total > 0 {
         return Ok(());
     }
-    let workbook = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("Docs")
-        .join("Lotofácil.xlsx");
-    if !workbook.exists() {
+    let Some(workbook) = resolve_seed_workbook() else {
         return Ok(());
-    }
+    };
     let bytes = tokio::fs::read(&workbook)
         .await
         .map_err(|error| format!("{error}"))?;
@@ -111,4 +107,47 @@ fn data_directory() -> Result<PathBuf, Box<dyn std::error::Error>> {
         return Err("O SQLite deve ficar fora do OneDrive.".into());
     }
     Ok(path)
+}
+
+fn resolve_frontend_dir() -> PathBuf {
+    if let Ok(env_dir) = std::env::var("LOTOFACIL_FRONTEND_DIR") {
+        let trimmed = env_dir.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            let web = exe_dir.join("web");
+            if web.join("index.html").is_file() {
+                return web;
+            }
+            let dist = exe_dir.join("frontend").join("dist");
+            if dist.join("index.html").is_file() {
+                return dist;
+            }
+        }
+    }
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../frontend/dist")
+}
+
+fn resolve_seed_workbook() -> Option<PathBuf> {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            for candidate in [
+                exe_dir.join("Lotofácil.xlsx"),
+                exe_dir.join("Lotofacil.xlsx"),
+                exe_dir.join("Docs").join("Lotofácil.xlsx"),
+            ] {
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+    let dev_workbook = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("Docs")
+        .join("Lotofácil.xlsx");
+    dev_workbook.is_file().then_some(dev_workbook)
 }

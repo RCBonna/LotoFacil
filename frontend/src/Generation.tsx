@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { request } from './api';
 import { RegisterBets } from './Bets';
-import type { Connection, WindowInfo, DrawIndicators, MchStats } from './api';
+import type { Analysis, Connection, WindowInfo, DrawIndicators, MchStats } from './api';
 interface Rules {
   quantity: number;
   numbers_per_game?: number;
@@ -65,6 +65,9 @@ interface WheelResponse {
   min_fixed_return_cents?: number;
   avg_fixed_return_cents?: number;
   games: number[][];
+  detailed_games?: Game[];
+  batch_stats?: BatchStats | null;
+  reference_contest?: number | null;
 }
 interface Preview {
   id: string;
@@ -152,6 +155,285 @@ const labels: Record<string, string> = {
 };
 const digits = (ns: number[]) => ns.map((n) => String(n).padStart(2, '0')).join(' ');
 const int = (n: number) => n.toLocaleString('pt-BR');
+const ALL_NUMBERS = Array.from({ length: 25 }, (_, i) => i + 1);
+const PRIMES_SET = new Set([2, 3, 5, 7, 11, 13, 17, 19, 23]);
+const FIBONACCI_SET = new Set([1, 2, 3, 5, 8, 13, 21]);
+const isFrame = (n: number) => n <= 5 || n >= 21 || n % 5 === 0 || n % 5 === 1;
+const isCore = (n: number) => !isFrame(n);
+const isEven = (n: number) => n % 2 === 0;
+const isOdd = (n: number) => n % 2 === 1;
+
+interface WheelProfileRow {
+  key: string;
+  label: string;
+  numbers: number[];
+  groupStart?: boolean;
+  tone?: 'hot' | 'neutral' | 'cold';
+  refCount: number | null;
+  refPct: number | null;
+  userCount: number | null;
+  userPct: number | null;
+  status: 'idle' | 'aligned' | 'drift';
+}
+
+function allocateProportional(
+  targets: Array<{ raw: number; cap: number }>,
+  total: number
+): number[] {
+  const counts = targets.map((t) => Math.min(t.cap, Math.max(0, Math.floor(t.raw))));
+  let remaining = total - counts.reduce((acc, v) => acc + v, 0);
+  const order = targets
+    .map((t, idx) => ({ idx, frac: t.raw - Math.floor(t.raw) }))
+    .sort((a, b) => b.frac - a.frac);
+  let guard = 0;
+  while (remaining > 0 && guard < 100) {
+    let progressed = false;
+    for (const item of order) {
+      if (remaining === 0) break;
+      if (counts[item.idx] < targets[item.idx].cap) {
+        counts[item.idx] += 1;
+        remaining -= 1;
+        progressed = true;
+      }
+    }
+    if (!progressed) break;
+    guard += 1;
+  }
+  return counts;
+}
+
+function buildWheelProfile(wheelPool: number[], analysis: Analysis | null): WheelProfileRow[] {
+  const selectedCount = wheelPool.length;
+  const baseN = selectedCount > 0 ? selectedCount : 15;
+  const scale = baseN / 15;
+
+  const hotSet = new Set<number>();
+  const neutralSet = new Set<number>();
+  const coldSet = new Set<number>();
+  if (analysis) {
+    for (const f of analysis.frequencies) {
+      if (f.category === 'hot') hotSet.add(f.number);
+      else if (f.category === 'neutral') neutralSet.add(f.number);
+      else if (f.category === 'cold') coldSet.add(f.number);
+    }
+  }
+
+  const metricMean = (key: string): number | null =>
+    analysis?.historical.metrics.find((m) => m.key === key)?.mean ?? null;
+
+  const evensMean = metricMean('evens');
+  const oddsMean = metricMean('odds');
+  const coreMean = metricMean('core');
+  const frameMean = metricMean('frame');
+  const primesMean = metricMean('primes');
+  const fibMean = metricMean('fibonacci');
+
+  const parityRefs =
+    evensMean != null && oddsMean != null
+      ? allocateProportional(
+          [
+            { raw: evensMean * scale, cap: 12 },
+            { raw: oddsMean * scale, cap: 13 },
+          ],
+          baseN
+        )
+      : [null, null];
+
+  const boardRefs =
+    coreMean != null && frameMean != null
+      ? allocateProportional(
+          [
+            { raw: coreMean * scale, cap: 9 },
+            { raw: frameMean * scale, cap: 16 },
+          ],
+          baseN
+        )
+      : [null, null];
+
+  let tempRefs: Array<number | null> = [null, null, null];
+  if (analysis && analysis.window.samples > 0 && hotSet.size + neutralSet.size + coldSet.size > 0) {
+    const sumCat = (cat: 'hot' | 'neutral' | 'cold') =>
+      analysis.frequencies.filter((f) => f.category === cat).reduce((acc, f) => acc + f.count, 0) /
+      analysis.window.samples;
+    tempRefs = allocateProportional(
+      [
+        { raw: sumCat('hot') * scale, cap: hotSet.size },
+        { raw: sumCat('neutral') * scale, cap: neutralSet.size },
+        { raw: sumCat('cold') * scale, cap: coldSet.size },
+      ],
+      baseN
+    );
+  }
+
+  const primesRef =
+    primesMean != null ? Math.min(PRIMES_SET.size, Math.round(primesMean * scale)) : null;
+  const fibRef = fibMean != null ? Math.min(FIBONACCI_SET.size, Math.round(fibMean * scale)) : null;
+
+  const countIn = (pred: (n: number) => boolean) => wheelPool.filter(pred).length;
+
+  const specs: Array<{
+    key: string;
+    label: string;
+    numbers: number[];
+    groupStart?: boolean;
+    tone?: 'hot' | 'neutral' | 'cold';
+    refCount: number | null;
+    userRaw: number;
+  }> = [
+    {
+      key: 'evens',
+      label: 'Pares',
+      numbers: ALL_NUMBERS.filter(isEven),
+      refCount: parityRefs[0],
+      userRaw: countIn(isEven),
+    },
+    {
+      key: 'odds',
+      label: 'Ímpares',
+      numbers: ALL_NUMBERS.filter(isOdd),
+      refCount: parityRefs[1],
+      userRaw: countIn(isOdd),
+    },
+    {
+      key: 'core',
+      label: 'Miolo',
+      numbers: ALL_NUMBERS.filter(isCore),
+      groupStart: true,
+      refCount: boardRefs[0],
+      userRaw: countIn(isCore),
+    },
+    {
+      key: 'frame',
+      label: 'Moldura',
+      numbers: ALL_NUMBERS.filter(isFrame),
+      refCount: boardRefs[1],
+      userRaw: countIn(isFrame),
+    },
+    {
+      key: 'primes',
+      label: 'Primos',
+      numbers: ALL_NUMBERS.filter((n) => PRIMES_SET.has(n)),
+      groupStart: true,
+      refCount: primesRef,
+      userRaw: countIn((n) => PRIMES_SET.has(n)),
+    },
+    {
+      key: 'fibonacci',
+      label: 'Fibonacci',
+      numbers: ALL_NUMBERS.filter((n) => FIBONACCI_SET.has(n)),
+      refCount: fibRef,
+      userRaw: countIn((n) => FIBONACCI_SET.has(n)),
+    },
+    {
+      key: 'hot',
+      label: 'Quentes',
+      numbers: Array.from(hotSet).sort((a, b) => a - b),
+      groupStart: true,
+      tone: 'hot',
+      refCount: tempRefs[0],
+      userRaw: countIn((n) => hotSet.has(n)),
+    },
+    {
+      key: 'neutral',
+      label: 'Neutras',
+      numbers: Array.from(neutralSet).sort((a, b) => a - b),
+      tone: 'neutral',
+      refCount: tempRefs[1],
+      userRaw: countIn((n) => neutralSet.has(n)),
+    },
+    {
+      key: 'cold',
+      label: 'Frias',
+      numbers: Array.from(coldSet).sort((a, b) => a - b),
+      tone: 'cold',
+      refCount: tempRefs[2],
+      userRaw: countIn((n) => coldSet.has(n)),
+    },
+  ];
+
+  return specs.map((item) => {
+    const userCount = selectedCount > 0 ? item.userRaw : null;
+    const refPct = item.refCount != null ? Math.round((item.refCount / baseN) * 100) : null;
+    const userPct = userCount != null ? Math.round((userCount / selectedCount) * 100) : null;
+    const status: 'idle' | 'aligned' | 'drift' =
+      userCount == null || item.refCount == null
+        ? 'idle'
+        : Math.abs(userCount - item.refCount) <= 1
+          ? 'aligned'
+          : 'drift';
+    return {
+      key: item.key,
+      label: item.label,
+      numbers: item.numbers,
+      groupStart: item.groupStart,
+      tone: item.tone,
+      refCount: item.refCount,
+      refPct,
+      userCount,
+      userPct,
+      status,
+    };
+  });
+}
+
+function suggestWheelPool(size: number, analysis: Analysis, previousPool: number[]): number[] {
+  const targets = buildWheelProfile(
+    Array.from({ length: size }, (_, i) => i + 1),
+    analysis
+  ).map((row) => ({
+    set: new Set(row.numbers),
+    ref: row.refCount ?? 0,
+  }));
+
+  const missingSet = new Set(analysis.cycles?.current?.missing ?? []);
+  const weights = new Map<number, number>();
+  for (const n of ALL_NUMBERS) {
+    const f = analysis.frequencies.find((item) => item.number === n);
+    const recent = f?.percentage ?? 60;
+    const hist = f?.historical_percentage ?? 60;
+    const delayBonus = Math.min(f?.observed_delay ?? 0, 5) * 1.8;
+    const cycleBonus = missingSet.has(n) ? 6 : 0;
+    const w = Math.max(1, recent * 0.65 + hist * 0.35 + delayBonus + cycleBonus);
+    weights.set(n, w);
+  }
+
+  const prevKey = previousPool.join('-');
+  let bestPool: number[] = [];
+  let bestError = Number.POSITIVE_INFINITY;
+  let bestWeight = -1;
+
+  for (let iter = 0; iter < 1200; iter++) {
+    const picked = ALL_NUMBERS.map((n) => {
+      const w = weights.get(n) ?? 1;
+      const u = Math.max(1e-6, Math.random());
+      return { n, key: Math.pow(u, 1 / w), w };
+    })
+      .sort((a, b) => b.key - a.key)
+      .slice(0, size);
+
+    const candidate = picked.map((p) => p.n).sort((a, b) => a - b);
+    if (candidate.join('-') === prevKey) continue;
+
+    let error = 0;
+    for (const t of targets) {
+      let count = 0;
+      for (const n of candidate) {
+        if (t.set.has(n)) count += 1;
+      }
+      error += Math.abs(count - t.ref);
+    }
+
+    const totalWeight = picked.reduce((acc, p) => acc + p.w, 0);
+    if (error < bestError || (error === bestError && totalWeight > bestWeight)) {
+      bestError = error;
+      bestWeight = totalWeight;
+      bestPool = candidate;
+      if (error === 0 && iter > 250) break;
+    }
+  }
+
+  return bestPool.length === size ? bestPool : ALL_NUMBERS.slice(0, size);
+}
 const exampleLabels = [
   'Quentes e Frias',
   'Fixas e Primos',
@@ -166,6 +448,71 @@ const examples = [
   'Gere 10 jogos; 8 pares; 7 ímpares; entre 4 e 6 primos; no máximo 13 dezenas em comum com qualquer concurso do histórico',
   'Gere 10 jogos; últimos 30 concursos; 9 repetidas fixas do último concurso',
 ];
+function renderGameMetricCell(g: Game, k: string) {
+  if (k === 'user_bet_history') {
+    const h = g.user_bet_history;
+    if (!h || h.max_overlap === 0) return <td key={k}>—</td>;
+    if (h.exact_times > 0) {
+      const bestPart =
+        h.exact_best_hits != null
+          ? `máx. ${h.exact_best_hits}`
+          : h.pending_overlap === 15
+            ? 'pend.'
+            : null;
+      const tip = `Você já apostou este jogo ${h.exact_times}× (${h.exact_contests.join(', ')})${h.exact_best_hits != null ? `; melhor acerto: ${h.exact_best_hits}` : ''}`;
+      return (
+        <td key={k} className="bet-hist-exact" title={tip}>
+          {h.exact_times}×{bestPart && <span className="bet-hist-contest"> ({bestPart})</span>}
+        </td>
+      );
+    }
+    if (h.pending_overlap >= 13 && h.pending_contest != null) {
+      return (
+        <td
+          key={k}
+          className="bet-hist-pending"
+          title={`Coincide em ${h.pending_overlap} dezenas com aposta pendente no concurso ${h.pending_contest}`}
+        >
+          {h.pending_overlap}
+          <span className="bet-hist-contest"> (pend.)</span>
+        </td>
+      );
+    }
+    return (
+      <td
+        key={k}
+        title={
+          h.max_overlap_contest != null
+            ? `Maior coincidência com suas apostas salvas: ${h.max_overlap} dezenas no concurso ${h.max_overlap_contest}`
+            : undefined
+        }
+      >
+        {h.max_overlap}
+        {h.max_overlap_contest != null && (
+          <span className="bet-hist-contest"> ({h.max_overlap_contest})</span>
+        )}
+      </td>
+    );
+  }
+  if (k === 'historical_overlap') {
+    return (
+      <td
+        key={k}
+        title={
+          g.historical_overlap_contest != null
+            ? `Maior coincidência histórica: ${g.historical_overlap} dezenas no concurso ${g.historical_overlap_contest}`
+            : undefined
+        }
+      >
+        {g.historical_overlap}
+        {g.historical_overlap_contest != null && (
+          <span className="generated-mch-contest"> ({g.historical_overlap_contest})</span>
+        )}
+      </td>
+    );
+  }
+  return <td key={k}>{gameValue(g, k)}</td>;
+}
 function gameValue(g: Game, key: string): number | string {
   if (key === 'historical_overlap') return g.historical_overlap;
   if (key === 'hot' || key === 'neutral' || key === 'cold') return g[key];
@@ -226,18 +573,31 @@ export function Generation({ connection }: { connection: Connection }) {
   const [strategyNameInput, setStrategyNameInput] = useState('');
   const [activeSavedName, setActiveSavedName] = useState<string | null>(null);
   const [wheelPool, setWheelPool] = useState<number[]>([]);
+  const [wheelAnalysis, setWheelAnalysis] = useState<Analysis | null>(null);
+  const [wheelWizardSize, setWheelWizardSize] = useState<number | null>(null);
   const [wheelGuarantee, setWheelGuarantee] = useState<13 | 14>(14);
   const [wheelBusy, setWheelBusy] = useState(false);
   const [wheelResult, setWheelResult] = useState<WheelResponse | null>(null);
   const [wheelError, setWheelError] = useState('');
+  const [wheelSelectedGames, setWheelSelectedGames] = useState<number[]>([]);
+  const [wheelPage, setWheelPage] = useState(0);
   const [unit15PriceCents, setUnit15PriceCents] = useState(350);
   const [epoch, setEpoch] = useState(0);
   const [followRun, setFollowRun] = useState(true);
   const [page, setPage] = useState(0);
-  const [ticketIndex, setTicketIndex] = useState<number | null>(null);
+  const [ticketTarget, setTicketTarget] = useState<{
+    source: 'run' | 'wheel';
+    index: number;
+  } | null>(null);
   const ticketDialog = useRef<HTMLDialogElement>(null);
-  const ticketGame = ticketIndex !== null && run ? (run.games[ticketIndex] ?? null) : null;
-  const totalGames = run?.games.length ?? 0;
+  const ticketNumbers =
+    ticketTarget === null
+      ? null
+      : ticketTarget.source === 'run'
+        ? (run?.games[ticketTarget.index]?.numbers ?? null)
+        : (wheelResult?.games[ticketTarget.index] ?? null);
+  const totalGames =
+    ticketTarget?.source === 'wheel' ? (wheelResult?.games.length ?? 0) : (run?.games.length ?? 0);
   const online = connection.state === 'online';
   const running = run?.state === 'running';
   useEffect(() => {
@@ -267,6 +627,11 @@ export function Generation({ connection }: { connection: Connection }) {
       .then((res) => {
         const p15 = res.current?.find((item) => item.numbers_count === 15)?.price_cents;
         if (!disposed && p15 && p15 > 0) setUnit15PriceCents(p15);
+      })
+      .catch(() => {});
+    void request<Analysis>('/analytics?window=last&count=30')
+      .then((res) => {
+        if (!disposed) setWheelAnalysis(res);
       })
       .catch(() => {});
     return () => {
@@ -299,9 +664,9 @@ export function Generation({ connection }: { connection: Connection }) {
   useEffect(() => {
     const dialog = ticketDialog.current;
     if (!dialog) return;
-    if (ticketGame && !dialog.open) dialog.showModal();
-    if (!ticketGame && dialog.open) dialog.close();
-  }, [ticketGame]);
+    if (ticketNumbers && !dialog.open) dialog.showModal();
+    if (!ticketNumbers && dialog.open) dialog.close();
+  }, [ticketNumbers]);
   function resetSteps() {
     setSelectedGames([]);
     setFollowRun(false);
@@ -310,7 +675,7 @@ export function Generation({ connection }: { connection: Connection }) {
     setPreview(null);
     setNotice('');
     setError('');
-    setTicketIndex(null);
+    setTicketTarget((prev) => (prev?.source === 'run' ? null : prev));
   }
   function edit(value: string) {
     setSelectedExample(null);
@@ -348,11 +713,34 @@ export function Generation({ connection }: { connection: Connection }) {
       setError(e instanceof Error ? e.message : 'Falha ao excluir estratégia.');
     }
   }
+  function resetWheelOutput() {
+    setWheelResult(null);
+    setWheelSelectedGames([]);
+    setWheelPage(0);
+    setTicketTarget((prev) => (prev?.source === 'wheel' ? null : prev));
+  }
+  function toggleWheelNumber(n: number) {
+    resetWheelOutput();
+    setWheelError('');
+    setWheelWizardSize(null);
+    setWheelPool((prev) => {
+      if (prev.includes(n)) return prev.filter((x) => x !== n);
+      if (prev.length >= 20) return prev;
+      return [...prev, n].sort((a, b) => a - b);
+    });
+  }
+  function applyWheelWizard(size: number) {
+    if (!wheelAnalysis) return;
+    resetWheelOutput();
+    setWheelError('');
+    setWheelWizardSize(size);
+    setWheelPool((prev) => suggestWheelPool(size, wheelAnalysis, prev));
+  }
   async function generateWheel() {
     if (wheelPool.length < 16 || wheelPool.length > 20) return;
     setWheelBusy(true);
     setWheelError('');
-    setWheelResult(null);
+    resetWheelOutput();
     try {
       const res = await request<WheelResponse>('/generation/wheel', {
         method: 'POST',
@@ -385,13 +773,20 @@ export function Generation({ connection }: { connection: Connection }) {
       setSuggesting(false);
     }
   }
-  function markGameSelected(index: number) {
+  function markGameSelected(index: number, source: 'run' | 'wheel' = 'run') {
+    if (source === 'wheel') {
+      setWheelSelectedGames((previous) =>
+        previous.includes(index) ? previous : [...previous, index]
+      );
+      return;
+    }
     setSelectedGames((previous) => (previous.includes(index) ? previous : [...previous, index]));
   }
-  function openTicket(index: number) {
-    if (!run || index < 0 || index >= run.games.length) return;
-    setTicketIndex(index);
-    markGameSelected(index);
+  function openTicket(index: number, source: 'run' | 'wheel' = 'run') {
+    const count = source === 'wheel' ? (wheelResult?.games.length ?? 0) : (run?.games.length ?? 0);
+    if (index < 0 || index >= count) return;
+    setTicketTarget({ source, index });
+    markGameSelected(index, source);
   }
   async function interpret(e: FormEvent) {
     e.preventDefault();
@@ -1315,29 +1710,148 @@ export function Generation({ connection }: { connection: Connection }) {
           com cobertura garantida de 13 ou 14 acertos caso as 15 sorteadas estejam dentro do grupo
           escolhido.
         </p>
-        <div className="wheel-grid" role="group" aria-label="Selecionar dezenas do fechamento">
-          {Array.from({ length: 25 }, (_, i) => i + 1).map((n) => {
-            const active = wheelPool.includes(n);
+        <div className="wheel-workbench">
+          <div className="wheel-left-col">
+            <div className="wheel-grid" role="group" aria-label="Selecionar dezenas do fechamento">
+              {ALL_NUMBERS.map((n) => {
+                const active = wheelPool.includes(n);
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    className={`wheel-cell${active ? ' is-selected' : ''}`}
+                    aria-pressed={active}
+                    disabled={!active && wheelPool.length >= 20}
+                    onClick={() => toggleWheelNumber(n)}
+                  >
+                    {String(n).padStart(2, '0')}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="wheel-wizard" role="group" aria-label="Wizard de seleção pela análise">
+              <span className="wheel-wizard-label">Wizard · Análise</span>
+              <div className="wheel-wizard-buttons">
+                {[16, 17, 18, 19, 20].map((size) => (
+                  <button
+                    key={size}
+                    type="button"
+                    className={`button wheel-wizard-btn ${wheelWizardSize === size ? 'button-primary' : 'button-secondary'}`}
+                    aria-pressed={wheelWizardSize === size}
+                    disabled={!wheelAnalysis || wheelBusy}
+                    title={`Sugerir ${size} dezenas alinhadas à análise`}
+                    onClick={() => applyWheelWizard(size)}
+                  >
+                    {size}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          {(() => {
+            const profileRows = buildWheelProfile(wheelPool, wheelAnalysis);
+            const baseN = wheelPool.length > 0 ? wheelPool.length : 15;
             return (
-              <button
-                key={n}
-                type="button"
-                className={`wheel-cell${active ? ' is-selected' : ''}`}
-                aria-pressed={active}
-                disabled={!active && wheelPool.length >= 20}
-                onClick={() => {
-                  setWheelResult(null);
-                  setWheelPool((prev) =>
-                    prev.includes(n)
-                      ? prev.filter((x) => x !== n)
-                      : [...prev, n].sort((a, b) => a - b)
-                  );
-                }}
+              <section
+                className="wheel-profile"
+                aria-label="Resumo proporcional dos indicadores do grupo"
+                aria-live="polite"
               >
-                {String(n).padStart(2, '0')}
-              </button>
+                <div className="wheel-profile-head">
+                  <h3>Composição do Grupo</h3>
+                  <p>
+                    {wheelAnalysis
+                      ? `Proporção de ${int(wheelAnalysis.historical_window.samples)} concursos · Q/N/F: últimos ${int(wheelAnalysis.window.samples)}`
+                      : 'Aguardando base de análises…'}
+                  </p>
+                </div>
+                <div
+                  className="wheel-profile-scroll"
+                  role="region"
+                  tabIndex={0}
+                  aria-label="Tabela de composição do grupo"
+                >
+                  <table className="wheel-profile-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Indicador</th>
+                        <th scope="col">Dezenas</th>
+                        <th scope="col">Ref. Análise ({baseN} dez)</th>
+                        <th scope="col">Seu Jogo ({wheelPool.length} dez)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {profileRows.map((row) => (
+                        <tr key={row.key} className={row.groupStart ? 'is-group-start' : undefined}>
+                          <th scope="row">
+                            {row.tone && (
+                              <span
+                                className={`wheel-temp-dot is-${row.tone}`}
+                                aria-hidden="true"
+                              />
+                            )}
+                            {row.label}
+                          </th>
+                          <td className="wheel-ind-cell">
+                            <div className="wheel-ind-nums">
+                              {row.numbers.map((n) => {
+                                const selected = wheelPool.includes(n);
+                                const label = String(n).padStart(2, '0');
+                                return (
+                                  <button
+                                    key={n}
+                                    type="button"
+                                    className={`wheel-ind-num${selected ? ' is-selected' : ''}`}
+                                    aria-pressed={selected}
+                                    aria-label={`${row.label}: dezena ${label}`}
+                                    disabled={!selected && wheelPool.length >= 20}
+                                    onClick={() => toggleWheelNumber(n)}
+                                  >
+                                    {label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </td>
+                          <td>
+                            {row.refCount != null ? (
+                              <>
+                                <strong>{row.refCount}</strong>
+                                <span className="wheel-profile-pct">{row.refPct}%</span>
+                              </>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td
+                            className={
+                              row.status === 'aligned'
+                                ? 'is-aligned'
+                                : row.status === 'drift'
+                                  ? 'is-drift'
+                                  : undefined
+                            }
+                          >
+                            {row.userCount != null ? (
+                              <>
+                                <strong>{row.userCount}</strong>
+                                <span className="wheel-profile-pct">{row.userPct}%</span>
+                              </>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="wheel-profile-note">
+                  Proporção descritiva do histórico; não aumenta a probabilidade do sorteio.
+                </p>
+              </section>
             );
-          })}
+          })()}
         </div>
         {(() => {
           const est = WHEEL_ESTIMATES[wheelPool.length];
@@ -1395,7 +1909,7 @@ export function Generation({ connection }: { connection: Connection }) {
               value={wheelGuarantee}
               onChange={(e) => {
                 setWheelGuarantee(Number(e.target.value) as 13 | 14);
-                setWheelResult(null);
+                resetWheelOutput();
               }}
             >
               <option value={14}>Garantia de 14 acertos</option>
@@ -1418,7 +1932,8 @@ export function Generation({ connection }: { connection: Connection }) {
             disabled={wheelPool.length === 0 || wheelBusy}
             onClick={() => {
               setWheelPool([]);
-              setWheelResult(null);
+              setWheelWizardSize(null);
+              resetWheelOutput();
               setWheelError('');
             }}
           >
@@ -1433,16 +1948,14 @@ export function Generation({ connection }: { connection: Connection }) {
         {wheelResult && (
           <div className="wheel-output">
             {wheelResult.tier_estimates && wheelResult.tier_estimates.length > 0 && (
-              <div className="wheel-outcomes">
-                <p className="wheel-outcomes-title">
-                  <strong>
-                    Premiação exata se as 15 sorteadas estiverem nas {wheelResult.pool.length}{' '}
-                    dezenas escolhidas
-                  </strong>{' '}
-                  (avaliado em todos os {int(wheelResult.total_subsets)} cenários · faixas fixas
-                  11–13: retorno mín. {formatBrl(wheelResult.min_fixed_return_cents ?? 0)} / médio{' '}
-                  {formatBrl(wheelResult.avg_fixed_return_cents ?? 0)}):
-                </p>
+              <details className="wheel-outcomes">
+                <summary className="wheel-outcomes-title">
+                  Premiação exata se as 15 sorteadas estiverem nas {wheelResult.pool.length} dezenas
+                  escolhidas (avaliado em todos os {int(wheelResult.total_subsets)} cenários ·
+                  faixas fixas 11–13: retorno mín.{' '}
+                  {formatBrl(wheelResult.min_fixed_return_cents ?? 0)} / médio{' '}
+                  {formatBrl(wheelResult.avg_fixed_return_cents ?? 0)})
+                </summary>
                 <div
                   className="combo-table"
                   role="region"
@@ -1470,29 +1983,251 @@ export function Generation({ connection }: { connection: Connection }) {
                     </tbody>
                   </table>
                 </div>
-              </div>
+              </details>
             )}
-            <div className="combo-table" tabIndex={0}>
-              <table>
-                <thead>
-                  <tr>
-                    <th>#</th>
-                    <th>Dezenas</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {wheelResult.games.slice(0, 60).map((g, idx) => (
-                    <tr key={g.join('-')}>
-                      <th scope="row">{String(idx + 1).padStart(2, '0')}</th>
-                      <td>{digits(g)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <p className="wheel-games-hint">
+              Clique no número do jogo (ex.: <strong>01.</strong>) para abrir o volante padrão da
+              Caixa ou selecione os jogos abaixo para registrar.
+            </p>
+            {(() => {
+              const wheelCols = [
+                'historical_overlap',
+                'user_bet_history',
+                'evens',
+                'odds',
+                'primes',
+                'frame',
+                'core',
+                'fibonacci',
+                'sum',
+                'hot',
+                'neutral',
+                'cold',
+                ...(wheelResult.reference_contest != null ? ['repeated'] : []),
+              ];
+              const wheelDetailed = wheelResult.detailed_games ?? [];
+              return (
+                <>
+                  <div
+                    className="combo-table wheel-games-table"
+                    role="region"
+                    tabIndex={0}
+                    aria-label="Jogos gerados pelo fechamento"
+                  >
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>
+                            <label className="bet-selection">
+                              <input
+                                type="checkbox"
+                                aria-label="Selecionar todos os jogos do fechamento"
+                                checked={
+                                  wheelResult.games.length > 0 &&
+                                  wheelSelectedGames.length === wheelResult.games.length
+                                }
+                                onChange={(e) =>
+                                  setWheelSelectedGames(
+                                    e.target.checked ? wheelResult.games.map((_, idx) => idx) : []
+                                  )
+                                }
+                              />
+                              Jogo / Dezenas
+                            </label>
+                          </th>
+                          {wheelDetailed.length > 0 &&
+                            wheelCols.map((k) => (
+                              <th key={k}>
+                                {k === 'historical_overlap'
+                                  ? 'MCH'
+                                  : k === 'user_bet_history'
+                                    ? 'Hist. Pessoal'
+                                    : k === 'repeated'
+                                      ? 'Rep/Ref'
+                                      : labels[k]}
+                              </th>
+                            ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {wheelResult.games
+                          .slice(wheelPage * 30, wheelPage * 30 + 30)
+                          .map((g, i) => {
+                            const idx = wheelPage * 30 + i;
+                            const detail = wheelDetailed[idx];
+                            const mchTitle = detail?.historical_overlap_contest
+                              ? `Em comum com a MCH (Concurso ${detail.historical_overlap_contest})`
+                              : 'Em comum com a MCH';
+                            return (
+                              <tr key={g.join('-')}>
+                                <td>
+                                  <label className="bet-selection">
+                                    <input
+                                      type="checkbox"
+                                      aria-label={`Selecionar jogo ${idx + 1} do fechamento para registrar aposta`}
+                                      checked={wheelSelectedGames.includes(idx)}
+                                      onChange={(e) =>
+                                        setWheelSelectedGames((previous) =>
+                                          e.target.checked
+                                            ? [...previous, idx]
+                                            : previous.filter((n) => n !== idx)
+                                        )
+                                      }
+                                    />
+                                    <span className="generated-ticket">
+                                      <button
+                                        type="button"
+                                        className="generated-ticket-index"
+                                        aria-label={`Abrir volante do jogo ${idx + 1} do fechamento`}
+                                        title="Abrir volante para preenchimento na Caixa"
+                                        onClick={(event) => {
+                                          event.preventDefault();
+                                          event.stopPropagation();
+                                          openTicket(idx, 'wheel');
+                                        }}
+                                      >
+                                        {String(idx + 1).padStart(2, '0')}.
+                                      </button>
+                                      {g.map((n, numIdx) => {
+                                        const isMch =
+                                          detail?.historical_overlap_numbers.includes(n) ?? false;
+                                        const label = String(n).padStart(2, '0');
+                                        return (
+                                          <span key={n}>
+                                            {numIdx > 0 && ' '}
+                                            {isMch ? (
+                                              <span
+                                                className="generated-mch-number"
+                                                title={mchTitle}
+                                              >
+                                                {label}
+                                              </span>
+                                            ) : (
+                                              label
+                                            )}
+                                          </span>
+                                        );
+                                      })}
+                                    </span>
+                                  </label>
+                                </td>
+                                {detail && wheelCols.map((k) => renderGameMetricCell(detail, k))}
+                              </tr>
+                            );
+                          })}
+                      </tbody>
+                    </table>
+                  </div>
+                  {wheelDetailed.length > 0 && (
+                    <p className="analysis-footnote">
+                      <strong className="generation-legend-term">MCH</strong> -{' '}
+                      <strong>Maior Coincidência Histórica</strong> ·{' '}
+                      <strong className="generation-legend-term">Hist. Pessoal</strong> -{' '}
+                      <strong>coincidência ou repetições nas suas apostas</strong> ·{' '}
+                      <span className="generated-mch-number">Dezenas em âmbar</span> = em comum com
+                      a MCH
+                      {wheelResult.reference_contest != null && (
+                        <>
+                          {' '}
+                          · <strong className="generation-legend-term">Rep/Ref</strong> ={' '}
+                          <strong>Repetidas do Concurso {wheelResult.reference_contest}</strong>
+                        </>
+                      )}
+                    </p>
+                  )}
+                  {wheelResult.batch_stats && (
+                    <p className="batch-health-note">
+                      <strong>Saúde do lote gerado:</strong> cobertura de{' '}
+                      <strong>{wheelResult.batch_stats.covered_numbers}/25</strong> dezenas ·
+                      sobreposição média entre jogos{' '}
+                      <strong>{pct(wheelResult.batch_stats.avg_overlap)}</strong> · máxima{' '}
+                      <strong>{wheelResult.batch_stats.max_overlap}</strong>
+                      {wheelResult.batch_stats.total_pairs > 0 && (
+                        <>
+                          {' '}
+                          · pares com ≥ 12 iguais: {int(
+                            wheelResult.batch_stats.high_overlap_pairs
+                          )}{' '}
+                          de {int(wheelResult.batch_stats.total_pairs)}
+                        </>
+                      )}
+                      {wheelResult.batch_stats.has_user_bets && (
+                        <>
+                          {' · '}histórico pessoal:{' '}
+                          <strong>
+                            {int(wheelResult.batch_stats.novel_games ?? wheelResult.games.length)}/
+                            {int(wheelResult.games.length)} inéditos
+                          </strong>
+                          {(wheelResult.batch_stats.exact_repeated_games ?? 0) > 0 && (
+                            <>
+                              {' '}
+                              · {int(wheelResult.batch_stats.exact_repeated_games ?? 0)} já
+                              apostado(s)
+                            </>
+                          )}
+                          {(wheelResult.batch_stats.pending_high_overlap_games ?? 0) > 0 && (
+                            <span className="gap-note">
+                              {' '}
+                              · {int(wheelResult.batch_stats.pending_high_overlap_games ?? 0)} com ≥
+                              13 iguais a apostas pendentes
+                            </span>
+                          )}
+                        </>
+                      )}
+                      .
+                    </p>
+                  )}
+                </>
+              );
+            })()}
+            {wheelResult.games.length > 30 &&
+              (() => {
+                const wheelLast = Math.max(0, Math.ceil(wheelResult.games.length / 30) - 1);
+                return (
+                  <div className="combo-pagination">
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      disabled={wheelPage === 0}
+                      onClick={() => setWheelPage(0)}
+                    >
+                      Início
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      disabled={wheelPage === 0}
+                      onClick={() => setWheelPage((p) => p - 1)}
+                    >
+                      Anterior
+                    </button>
+                    <span>
+                      Página {wheelPage + 1} de {wheelLast + 1}
+                    </span>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      disabled={wheelPage >= wheelLast}
+                      onClick={() => setWheelPage((p) => p + 1)}
+                    >
+                      Próxima
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      disabled={wheelPage >= wheelLast}
+                      onClick={() => setWheelPage(wheelLast)}
+                    >
+                      Fim
+                    </button>
+                  </div>
+                );
+              })()}
             <RegisterBets
               key={`wheel-${wheelResult.pool.join('-')}-${wheelResult.guarantee}`}
-              games={wheelResult.games}
+              games={wheelSelectedGames.flatMap((i) =>
+                wheelResult.games[i] ? [wheelResult.games[i]] : []
+              )}
               online={online}
               originType="generated"
               strategyName={`Fechamento ${wheelResult.pool.length} dez (G${wheelResult.guarantee})`}
@@ -1541,14 +2276,14 @@ export function Generation({ connection }: { connection: Connection }) {
         className="caixa-ticket-dialog"
         ref={ticketDialog}
         aria-labelledby="caixa-ticket-heading"
-        onClose={() => setTicketIndex(null)}
+        onClose={() => setTicketTarget(null)}
       >
-        {ticketIndex !== null && ticketGame && (
+        {ticketTarget !== null && ticketNumbers && (
           <>
             <div className="caixa-ticket-dialog-heading">
               <div>
                 <h2 id="caixa-ticket-heading">
-                  Jogo {String(ticketIndex + 1).padStart(2, '0')} de{' '}
+                  Jogo {String(ticketTarget.index + 1).padStart(2, '0')} de{' '}
                   {String(totalGames).padStart(2, '0')}
                 </h2>
                 <p>Referência para marcar as dezenas no app da Caixa.</p>
@@ -1561,10 +2296,13 @@ export function Generation({ connection }: { connection: Connection }) {
                 Fechar
               </button>
             </div>
-            <div className="caixa-ticket-slip" aria-label={`Volante do jogo ${ticketIndex + 1}`}>
+            <div
+              className="caixa-ticket-slip"
+              aria-label={`Volante do jogo ${ticketTarget.index + 1}`}
+            >
               <div className="caixa-ticket-brand">
                 <strong>lotofácil</strong>
-                <span>Jogo {String(ticketIndex + 1).padStart(2, '0')}</span>
+                <span>Jogo {String(ticketTarget.index + 1).padStart(2, '0')}</span>
               </div>
               <div className="caixa-ticket-controls">
                 <strong>15 números</strong>
@@ -1576,7 +2314,7 @@ export function Generation({ connection }: { connection: Connection }) {
                   const number = index + 1;
                   return (
                     <span
-                      className={ticketGame.numbers.includes(number) ? 'is-picked' : ''}
+                      className={ticketNumbers.includes(number) ? 'is-picked' : ''}
                       key={number}
                     >
                       {String(number).padStart(2, '0')}
@@ -1589,18 +2327,23 @@ export function Generation({ connection }: { connection: Connection }) {
               <button
                 type="button"
                 className="button button-secondary button-compact"
-                disabled={ticketIndex <= 0}
-                onClick={() => openTicket(ticketIndex - 1)}
+                disabled={ticketTarget.index <= 0}
+                onClick={() => openTicket(ticketTarget.index - 1, ticketTarget.source)}
               >
                 Anterior
               </button>
               <label className="caixa-ticket-selected">
                 <input
                   type="checkbox"
-                  checked={selectedGames.includes(ticketIndex)}
+                  checked={
+                    ticketTarget.source === 'wheel'
+                      ? wheelSelectedGames.includes(ticketTarget.index)
+                      : selectedGames.includes(ticketTarget.index)
+                  }
                   onChange={(e) => {
-                    const idx = ticketIndex;
-                    setSelectedGames((previous) =>
+                    const { index: idx, source } = ticketTarget;
+                    const setter = source === 'wheel' ? setWheelSelectedGames : setSelectedGames;
+                    setter((previous) =>
                       e.target.checked
                         ? previous.includes(idx)
                           ? previous
@@ -1614,8 +2357,8 @@ export function Generation({ connection }: { connection: Connection }) {
               <button
                 type="button"
                 className="button button-primary button-compact"
-                disabled={ticketIndex >= totalGames - 1}
-                onClick={() => openTicket(ticketIndex + 1)}
+                disabled={ticketTarget.index >= totalGames - 1}
+                onClick={() => openTicket(ticketTarget.index + 1, ticketTarget.source)}
               >
                 Próximo
               </button>

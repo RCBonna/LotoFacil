@@ -142,3 +142,95 @@ for (const width of [390, 768, 1440])
     ).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.generation-analysis-summary')).toBeVisible();
   });
+
+for (const width of [390, 1440])
+  test(`resumo proporcional no fechamento em ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('http://127.0.0.1:4780/');
+    await page.getByRole('button', { name: 'Gerar Jogos', exact: true }).click();
+    const wheelDetails = page.locator('details.generation-wheel');
+    await wheelDetails.locator('summary').click();
+    const profile = wheelDetails.locator('.wheel-profile');
+    await expect(profile).toBeVisible();
+    await expect(profile.locator('tbody tr')).toHaveCount(9);
+    await expect(profile).toContainText('Pares');
+    await expect(profile).toContainText('Ímpares');
+    await expect(profile).toContainText('Miolo');
+    await expect(profile).toContainText('Moldura');
+    await expect(profile).not.toContainText('Moldura (Janela)');
+    await expect(profile).toContainText('Primos');
+    await expect(profile).toContainText('Fibonacci');
+    await expect(profile).toContainText('Quentes');
+    await expect(profile).toContainText('Neutras');
+    await expect(profile).toContainText('Frias');
+
+    for (const num of ['01', '02', '07', '13']) {
+      await wheelDetails
+        .locator('.wheel-grid')
+        .getByRole('button', { name: num, exact: true })
+        .click();
+    }
+    await expect(profile.getByRole('columnheader', { name: /Seu Jogo \(4 dez\)/ })).toBeVisible();
+    await expect(
+      profile.getByRole('columnheader', { name: /Ref\. Análise \(4 dez\)/ })
+    ).toBeVisible();
+    await expect(
+      profile.getByRole('button', { name: 'Pares: dezena 02', exact: true })
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    await wheelDetails
+      .locator('.wheel-wizard')
+      .getByRole('button', { name: '18', exact: true })
+      .click();
+    await expect(wheelDetails.locator('.wheel-cell.is-selected')).toHaveCount(18);
+    await expect(profile.getByRole('columnheader', { name: /Seu Jogo \(18 dez\)/ })).toBeVisible();
+    await expect(
+      profile.getByRole('columnheader', { name: /Ref\. Análise \(18 dez\)/ })
+    ).toBeVisible();
+    await wheelDetails.getByRole('button', { name: 'Gerar Fechamento (18 dezenas)' }).click();
+    const outcomes = wheelDetails.locator('details.wheel-outcomes');
+    await expect(outcomes).toBeVisible();
+    await expect(outcomes).not.toHaveAttribute('open', '');
+    await outcomes.locator('summary').click();
+    await expect(outcomes).toHaveAttribute('open', '');
+    await expect(outcomes).toContainText('11 acertos');
+    await expect(outcomes).toContainText('15 acertos');
+    const wheelTable = wheelDetails.locator('.wheel-games-table');
+    await expect(wheelTable.getByRole('columnheader', { name: 'MCH', exact: true })).toBeVisible();
+    await expect(
+      wheelTable.getByRole('columnheader', { name: 'Hist. Pessoal', exact: true })
+    ).toBeVisible();
+    await expect(
+      wheelTable.getByRole('columnheader', { name: 'Pares', exact: true })
+    ).toBeVisible();
+    await expect(
+      wheelTable.getByRole('columnheader', { name: 'Rep/Ref', exact: true })
+    ).toBeVisible();
+    await expect(
+      wheelTable.locator('tbody tr').first().locator('.generated-mch-number')
+    ).not.toHaveCount(0);
+    await expect(wheelDetails.locator('.wheel-output .analysis-footnote')).toContainText(
+      'Dezenas em âmbar'
+    );
+    await wheelDetails
+      .getByRole('button', { name: 'Abrir volante do jogo 1 do fechamento', exact: true })
+      .click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Jogo 01 de 30' })).toBeVisible();
+    await expect(page.locator('.caixa-ticket-grid .is-picked')).toHaveCount(15);
+    await page.getByRole('dialog').getByRole('button', { name: 'Próximo' }).click();
+    await expect(page.getByRole('heading', { name: 'Jogo 02 de 30' })).toBeVisible();
+    await page.getByRole('dialog').getByRole('button', { name: 'Fechar' }).click();
+    await expect(
+      wheelDetails.getByLabel('Selecionar jogo 1 do fechamento para registrar aposta')
+    ).toBeChecked();
+    const axe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+      .analyze();
+    expect(axe.violations).toEqual([]);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+    ).toBeTruthy();
+    await wheelDetails.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `.local/qa/wheel-profile-${width}.png` });
+  });

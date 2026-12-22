@@ -1895,8 +1895,7 @@ export function Bets({ connection }: { connection: Connection }) {
                 <div>
                   <h3 id="create-bet-heading">Criar Jogo Manualmente</h3>
                   <p>
-                    Marque de 15 a 20 dezenas no volante Caixa e acompanhe o espelho em tempo real
-                    antes de registrar.
+                    Marque de 15 a 20 dezenas no volante Caixa ou no espelho 5×5 antes de registrar.
                   </p>
                 </div>
                 <button
@@ -2028,13 +2027,20 @@ export function Bets({ connection }: { connection: Connection }) {
                     >
                       {Array.from({ length: 25 }, (_, index) => {
                         const number = index + 1;
+                        const label = String(number).padStart(2, '0');
+                        const isPicked = draftNumbers.includes(number);
                         return (
-                          <span
+                          <button
+                            type="button"
                             key={number}
-                            className={draftNumbers.includes(number) ? 'is-drawn' : ''}
+                            className={isPicked ? 'is-drawn' : ''}
+                            aria-pressed={isPicked}
+                            aria-label={`Espelho: Dezena ${label}`}
+                            disabled={!isPicked && draftNumbers.length >= 20}
+                            onClick={() => toggleDraftNumber(number)}
                           >
-                            {String(number).padStart(2, '0')}
-                          </span>
+                            {label}
+                          </button>
                         );
                       })}
                     </div>

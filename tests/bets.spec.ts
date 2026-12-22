@@ -311,6 +311,16 @@ for (const width of [390, 768, 1440]) {
     await expect(page.locator('.bet-create-panel .comparison-board .is-drawn')).toHaveCount(15);
     await expect(page.locator('.bet-palpite-note')).toContainText('Palpite IA gerado');
     await page.getByRole('button', { name: 'Limpar', exact: true }).click();
+    await page.getByRole('button', { name: 'Espelho: Dezena 05', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Dezena 05', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await page.getByRole('button', { name: 'Espelho: Dezena 05', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Dezena 05', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
     for (const num of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 24, 25]) {
       const label = String(num).padStart(2, '0');
       await page.getByRole('button', { name: `Dezena ${label}`, exact: true }).click();

@@ -263,20 +263,27 @@
   color: var(--color-error);
   font-weight: 600;
 }
-.generation-output .combo-table table {
+.generation-output .combo-table table,
+.wheel-output .wheel-games-table table {
   font-size: 0.75rem;
 }
 .generation-output .combo-table th,
-.generation-output .combo-table td {
+.generation-output .combo-table td,
+.wheel-output .wheel-games-table th,
+.wheel-output .wheel-games-table td {
   padding: 9px 8px;
 }
 .generation-output .combo-table th:first-child,
-.generation-output .combo-table td:first-child {
+.generation-output .combo-table td:first-child,
+.wheel-output .wheel-games-table th:first-child,
+.wheel-output .wheel-games-table td:first-child {
   padding-left: 16px;
   padding-right: 12px;
 }
 .generation-output .combo-table th:last-child,
-.generation-output .combo-table td:last-child {
+.generation-output .combo-table td:last-child,
+.wheel-output .wheel-games-table th:last-child,
+.wheel-output .wheel-games-table td:last-child {
   padding-right: 16px;
 }
 
@@ -563,11 +570,218 @@
   align-items: center;
   gap: 4px;
 }
+.wheel-workbench {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 16px 24px;
+  align-items: start;
+  margin: 12px 0 16px;
+}
+.wheel-left-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
 .wheel-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(40px, 52px));
   gap: 6px;
-  margin: 12px 0 16px;
+  margin: 0;
+}
+.wheel-wizard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-elevated);
+}
+.wheel-wizard-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+.wheel-wizard-buttons {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+.wheel-wizard-btn {
+  min-height: 30px;
+  padding: 0;
+  border-radius: 5px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.wheel-profile {
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-elevated);
+  overflow: hidden;
+}
+.wheel-profile-head {
+  padding: 10px 14px 8px;
+  border-bottom: 1px solid var(--color-border);
+}
+.wheel-profile-head h3 {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+.wheel-profile-head p {
+  margin: 2px 0 0;
+  font-size: 0.75rem;
+  color: var(--color-muted);
+  max-width: none;
+}
+.wheel-profile-scroll {
+  overflow-x: auto;
+}
+.wheel-profile-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.wheel-profile-table th,
+.wheel-profile-table td {
+  padding: 5px 10px;
+  border-bottom: 1px solid oklch(0.28 0.01 255 / 0.55);
+  transition:
+    color 160ms ease,
+    background-color 160ms ease,
+    border-color 160ms ease;
+}
+.wheel-profile-table thead th {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-muted);
+  text-align: right;
+  background: var(--color-surface);
+  white-space: nowrap;
+}
+.wheel-profile-table thead th:first-child,
+.wheel-profile-table thead th:nth-child(2) {
+  text-align: left;
+}
+.wheel-profile-table tbody th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+.wheel-profile-table tbody td {
+  text-align: right;
+  white-space: nowrap;
+}
+.wheel-profile-table tr:last-child th,
+.wheel-profile-table tr:last-child td {
+  border-bottom: 0;
+}
+.wheel-profile-table tr.is-group-start th,
+.wheel-profile-table tr.is-group-start td {
+  border-top: 1px solid var(--color-control-border);
+}
+.wheel-profile-pct {
+  margin-left: 6px;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--color-muted);
+}
+.wheel-profile-table td.is-aligned strong {
+  color: var(--color-link);
+}
+.wheel-profile-table td.is-drift strong {
+  color: var(--color-warning);
+}
+.wheel-profile-table td.wheel-ind-cell {
+  text-align: left;
+  white-space: normal;
+}
+.wheel-ind-nums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  align-items: center;
+  min-width: 260px;
+}
+.wheel-ind-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 3px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-surface);
+  color: var(--color-muted);
+  font: inherit;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+.wheel-ind-num:hover:not(:disabled) {
+  border-color: var(--color-link);
+  color: var(--color-text);
+}
+.wheel-ind-num.is-selected {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-white);
+}
+.wheel-ind-num.is-selected:hover:not(:disabled) {
+  background: var(--color-primary-hover);
+  border-color: var(--color-primary-hover);
+  color: var(--color-white);
+}
+.wheel-ind-num:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.wheel-temp-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 7px;
+  vertical-align: middle;
+}
+.wheel-temp-dot.is-hot {
+  background: var(--color-warning);
+}
+.wheel-temp-dot.is-neutral {
+  background: var(--color-link);
+}
+.wheel-temp-dot.is-cold {
+  background: var(--color-success);
+}
+.wheel-profile-note {
+  margin: 0;
+  padding: 8px 14px;
+  font-size: 0.75rem;
+  color: var(--color-muted);
+  border-top: 1px solid var(--color-border);
+  max-width: none;
+}
+@media (max-width: 780px) {
+  .wheel-workbench {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wheel-profile-table th,
+  .wheel-profile-table td {
+    transition: none;
+  }
 }
 .wheel-cell {
   min-height: 36px;
@@ -635,8 +849,21 @@
   font-weight: 600;
 }
 .wheel-outcomes {
-  display: grid;
-  gap: 8px;
+  display: block;
+}
+.wheel-outcomes summary {
+  cursor: pointer;
+  padding: 6px 0;
+  color: var(--color-link);
+}
+.wheel-outcomes[open] .combo-table {
+  margin-top: 8px;
+}
+.wheel-games-hint {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--color-muted);
+  max-width: none;
 }
 @media (max-width: 640px) {
   .mch-cards {

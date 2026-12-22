@@ -54,6 +54,28 @@ Para que o executável funcione de forma independente em outro PC Windows, exist
 
 ## 5. Sequência Recomendada de Implementação
 
-1. Ajustar `backend/src/main.rs` para embutir `frontend/dist` no executável (ou resolver relativo a `current_exe()`) e buscar `Lotofácil.xlsx` opcional ao lado do binário.
-2. Criar script de empacotamento (`scripts/package-win.mjs`) que gere tanto o **`.zip` portátil (Opção 1)** quanto o **instalador Inno Setup `.exe` (Opção 2)**.
+1. Ajustar `backend/src/main.rs` para embutir `frontend/dist` no executável (ou resolver relativo a `current_exe()`) e buscar `Lotofácil.xlsx` opcional ao lado do binário. *(Implementado em 18/12/2026 com resolução de `web/` e `Lotofácil.xlsx` relativos a `current_exe()` e fallbacks de desenvolvimento).*
+2. Criar script de empacotamento para gerar o **`.zip` portátil (Opção 1)** e, futuramente, o **instalador Inno Setup `.exe` (Opção 2)**.
 3. Opcionalmente, publicar os instaladores automaticamente via workflow no GitHub Releases.
+
+## 6. Como Gerar o Pacote Portátil `.zip` (Implementado)
+
+Na raiz do projeto, após compilar o frontend e o backend em release:
+
+```powershell
+npm run version:audit
+npm run build
+npm run build:backend
+npm run package:portable
+```
+
+O script [scripts/package-portable.mjs](../scripts/package-portable.mjs) cria a pasta `.local/dist/LotoFacil-Portatil/` (ignorada pelo Git) e gera o arquivo `.local/dist/LotoFacil-Portatil-AAAA-MM-DD.zip` contendo:
+
+- `lotofacil-server.exe` (servidor HTTP + motor de análises, geração, simulações e SQLite embutido)
+- `web/` (build de produção do frontend React/Vite)
+- `VERSION` (revisão da auditoria)
+- `Iniciar-LotoFacil.bat`, `Parar-LotoFacil.bat` e `Iniciar-LotoFacil.ps1` (lançador portátil sem caminhos hardcoded)
+- `LEIA-ME.txt` (instruções de uso, SmartScreen, primeira importação oficial e local do SQLite)
+- `Lotofácil.xlsx` (incluído automaticamente se existir em `Docs/Lotofácil.xlsx`)
+
+> O banco pessoal `%LOCALAPPDATA%\LotoFacil\lotofacil.db` **nunca** é incluído no pacote portátil. No computador de destino, ele é criado automaticamente fora do OneDrive e o usuário pode importar os resultados oficiais diretamente na aba **Resultados** (**Importar Histórico Oficial**).

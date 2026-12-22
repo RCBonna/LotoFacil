@@ -64,16 +64,37 @@
   max-width: none;
 }
 .lottery-slip .lottery-board > span,
+.lottery-slip .lottery-board > button,
 .lottery-slip .heat-cell {
   background: var(--slip-paper);
   color: var(--slip-ink);
   border-color: var(--slip-line);
 }
+.lottery-slip .lottery-board > button {
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+.lottery-slip .lottery-board > button:hover:not(:disabled) {
+  background: oklch(0.95 0.025 340);
+  border-color: var(--slip-magenta);
+}
+.lottery-slip .lottery-board > button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 .lottery-slip .lottery-board > span.is-drawn,
+.lottery-slip .lottery-board > button.is-drawn,
 .lottery-slip .lottery-board > span.is-indicator-number {
   background: var(--slip-ink);
   color: var(--slip-white);
   border-color: var(--slip-ink);
+}
+.lottery-slip .lottery-board > button.is-drawn:hover:not(:disabled) {
+  background: var(--slip-magenta);
+  border-color: var(--slip-magenta);
 }
 .lottery-slip .frequency-map {
   margin: 0;

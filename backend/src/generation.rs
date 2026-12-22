@@ -215,6 +215,9 @@ struct WheelResponse {
     min_fixed_return_cents: i64,
     avg_fixed_return_cents: i64,
     games: Vec<Vec<u8>>,
+    detailed_games: Vec<Game>,
+    batch_stats: Option<BatchStats>,
+    reference_contest: Option<i64>,
 }
 type Failure = (StatusCode, Json<serde_json::Value>);
 fn fail(status: StatusCode, m: impl Into<String>) -> Failure {
@@ -1295,6 +1298,25 @@ async fn build_wheel(
     .ok()
     .flatten()
     .unwrap_or(350);
+    let (revision, all) = e
+        .storage
+        .snapshot()
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "Falha ao ler histórico local."))?;
+    let user_bets: Vec<(i64, u32, Option<i64>)> =
+        sqlx::query("SELECT contest, mask, hits FROM bets ORDER BY contest DESC")
+            .fetch_all(&e.storage.pool)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|row| {
+                let contest: i64 = row.try_get("contest").ok()?;
+                let mask: i64 = row.try_get("mask").ok()?;
+                let hits: Option<i64> = row.try_get("hits").ok()?;
+                Some((contest, mask as u32, hits))
+            })
+            .collect();
+    let has_user_bets = !user_bets.is_empty();
 
     let guarantee = input.guarantee;
     let pool_clone = pool.clone();
@@ -1399,6 +1421,84 @@ async fn build_wheel(
             .map(|m| (1u8..=25).filter(|n| (m & (1u32 << (n - 1))) != 0).collect())
             .collect();
         games.sort_unstable();
+
+        let mut classes = ["neutral"; 25];
+        if let Ok(analysis) = crate::analytics::analyze(
+            &all,
+            &crate::analytics::WindowQuery {
+                window: Some("last".into()),
+                count: Some(30),
+                from: None,
+                to: None,
+            },
+            revision,
+        ) {
+            for f in analysis.frequencies {
+                if let Some(cat) = f.category
+                    && (1..=25).contains(&f.number)
+                {
+                    classes[(f.number - 1) as usize] = cat;
+                }
+            }
+        }
+        let reference = all.values().next_back();
+        let reference_contest = reference.map(|d| d.contest);
+        let next_contest = reference.map_or(1, |d| d.contest + 1);
+        let rev_history: Vec<(i64, u32)> = all
+            .values()
+            .rev()
+            .map(|d| {
+                let m = d
+                    .numbers
+                    .iter()
+                    .fold(0u32, |acc, &n| acc | (1u32 << (n - 1)));
+                (d.contest, m)
+            })
+            .collect();
+        let detailed_games: Vec<Game> = games
+            .iter()
+            .map(|nums| {
+                let indicators = indicators_for_slice(next_contest, nums, reference);
+                let count_cat = |cat: &str| {
+                    nums.iter()
+                        .filter(|n| classes[(**n - 1) as usize] == cat)
+                        .count() as u16
+                };
+                let mask = nums.iter().fold(0u32, |acc, &n| acc | (1u32 << (n - 1)));
+                let mut maximum = 0u8;
+                let mut best_contest = None;
+                let mut best_mask = 0u32;
+                for &(contest, historical) in &rev_history {
+                    let overlap = (mask & historical).count_ones() as u8;
+                    if overlap > maximum {
+                        maximum = overlap;
+                        best_contest = Some(contest);
+                        best_mask = historical;
+                    }
+                }
+                let historical_overlap_numbers = if maximum > 0 {
+                    nums.iter()
+                        .copied()
+                        .filter(|n| (best_mask & (1u32 << (n - 1))) != 0)
+                        .collect()
+                } else {
+                    vec![]
+                };
+                Game {
+                    numbers: nums.clone(),
+                    indicators,
+                    hot: count_cat("hot"),
+                    neutral: count_cat("neutral"),
+                    cold: count_cat("cold"),
+                    historical_overlap: maximum,
+                    historical_overlap_contest: best_contest,
+                    historical_overlap_numbers,
+                    user_bet_history: match_user_bets(mask, &user_bets),
+                }
+            })
+            .collect();
+        let batch_stats = compute_batch_stats(&detailed_games, has_user_bets);
+
         let covered_subsets = total - remaining;
         (
             total,
@@ -1407,6 +1507,9 @@ async fn build_wheel(
             min_fixed_return_cents,
             avg_fixed_return_cents,
             games,
+            detailed_games,
+            batch_stats,
+            reference_contest,
         )
     })
     .await
@@ -1419,6 +1522,9 @@ async fn build_wheel(
         min_fixed_return_cents,
         avg_fixed_return_cents,
         games,
+        detailed_games,
+        batch_stats,
+        reference_contest,
     ) = result;
     let estimated_cost_cents = unit_price * games.len() as i64;
     let coverage_pct = if total_subsets > 0 {
@@ -1437,6 +1543,9 @@ async fn build_wheel(
         min_fixed_return_cents,
         avg_fixed_return_cents,
         games,
+        detailed_games,
+        batch_stats,
+        reference_contest,
     }))
 }
 async fn preview(
