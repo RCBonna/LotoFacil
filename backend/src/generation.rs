@@ -31,6 +31,7 @@ pub struct Rules {
     pub numbers_per_game: u8,
     pub max_historical_overlap: u8,
     pub max_internal_overlap: Option<u8>,
+    pub max_personal_overlap: Option<u8>,
     pub cycle_missing_min: Option<u8>,
     pub fixed: Vec<u8>,
     pub excluded: Vec<u8>,
@@ -100,6 +101,7 @@ struct Preview {
     cycle_missing: Vec<u8>,
     selectivity: Option<Selectivity>,
     estimated_total_cost_cents: i64,
+    personal_bets_count: usize,
 }
 #[derive(Clone, Serialize)]
 struct Game {
@@ -386,6 +388,7 @@ fn parse_with_reference(text: &str) -> (Rules, WindowQuery, Vec<String>, ParsedR
         numbers_per_game: 15,
         max_historical_overlap: 14,
         max_internal_overlap: None,
+        max_personal_overlap: None,
         cycle_missing_min: None,
         fixed: vec![],
         excluded: vec![],
@@ -405,6 +408,7 @@ fn parse_with_reference(text: &str) -> (Rules, WindowQuery, Vec<String>, ParsedR
     let mut window_set = false;
     let mut overlap_set = false;
     let mut internal_overlap_set = false;
+    let mut personal_overlap_set = false;
     let mut lists = BTreeSet::new();
     while i < words.len() {
         let w = words[i];
@@ -449,6 +453,60 @@ fn parse_with_reference(text: &str) -> (Rules, WindowQuery, Vec<String>, ParsedR
                         r.max_internal_overlap = Some(n as u8);
                     }
                     i += consumed;
+                    continue;
+                }
+            }
+            // Limite de coincidência com histórico pessoal:
+            // "[no] maximo N dezenas em comum com [as] minhas apostas"
+            // "[no] maximo N dezenas em comum com [o] historico pessoal"
+            // "[no] maximo N [acertos|dezenas] no historico pessoal"
+            if let Some(n) = num(i + offset) {
+                let consumed = if at(i + offset + 1) == "dezenas"
+                    && at(i + offset + 2) == "em"
+                    && at(i + offset + 3) == "comum"
+                    && at(i + offset + 4) == "com"
+                {
+                    if at(i + offset + 5) == "minhas" && at(i + offset + 6) == "apostas" {
+                        Some(offset + 7)
+                    } else if at(i + offset + 5) == "as"
+                        && at(i + offset + 6) == "minhas"
+                        && at(i + offset + 7) == "apostas"
+                    {
+                        Some(offset + 8)
+                    } else if at(i + offset + 5) == "historico" && at(i + offset + 6) == "pessoal" {
+                        Some(offset + 7)
+                    } else if at(i + offset + 5) == "o"
+                        && at(i + offset + 6) == "historico"
+                        && at(i + offset + 7) == "pessoal"
+                    {
+                        Some(offset + 8)
+                    } else {
+                        None
+                    }
+                } else if matches!(at(i + offset + 1), "dezenas" | "acertos")
+                    && at(i + offset + 2) == "no"
+                    && at(i + offset + 3) == "historico"
+                    && at(i + offset + 4) == "pessoal"
+                {
+                    Some(offset + 5)
+                } else {
+                    None
+                };
+                if let Some(step) = consumed {
+                    if personal_overlap_set {
+                        issues
+                            .push("Limite de coincidência com histórico pessoal repetido.".into());
+                    }
+                    personal_overlap_set = true;
+                    if !(9..=14).contains(&n) {
+                        issues.push(
+                            "Use de 9 a 14 dezenas como limite de coincidência com suas apostas."
+                                .into(),
+                        );
+                    } else {
+                        r.max_personal_overlap = Some(n as u8);
+                    }
+                    i += step;
                     continue;
                 }
             }
@@ -1080,6 +1138,7 @@ async fn palpite(
             numbers_per_game: 15,
             max_historical_overlap: max_hist_overlap,
             max_internal_overlap: Some(12),
+            max_personal_overlap: None,
             cycle_missing_min: None,
             fixed: vec![],
             excluded: vec![],
@@ -1093,6 +1152,7 @@ async fn palpite(
         cycle_missing: vec![],
         selectivity: None,
         estimated_total_cost_cents: 0,
+        personal_bets_count: 0,
     };
     let fast = FastFilter::from_preview(&preview_ctx);
     let pool: Vec<u8> = (1..=25).collect();
@@ -1347,6 +1407,9 @@ async fn build_wheel(
                 Some((contest, mask as u32, hits))
             })
             .collect();
+    let mut user_bet_masks: Vec<u32> = user_bets.iter().map(|&(_, m, _)| m).collect();
+    user_bet_masks.sort_unstable();
+    user_bet_masks.dedup();
     let has_user_bets = !user_bets.is_empty();
 
     let guarantee = input.guarantee;
@@ -1775,6 +1838,11 @@ async fn preview(
     if let Some(ov) = rules.max_internal_overlap {
         labels.push(format!("Diversificação: máximo {ov} em comum entre jogos"));
     }
+    if let Some(pov) = rules.max_personal_overlap {
+        labels.push(format!(
+            "Histórico pessoal: máximo {pov} em comum com minhas apostas"
+        ));
+    }
     if let Some(cm) = rules.cycle_missing_min {
         labels.push(format!("Ciclo atual: mínimo {cm} faltante(s)"));
     }
@@ -1797,6 +1865,11 @@ async fn preview(
         20 => 5_426_400,
         _ => 350,
     });
+    let personal_bets_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM bets")
+        .fetch_one(&e.storage.pool)
+        .await
+        .unwrap_or(0)
+        .max(0) as usize;
     let estimated_total_cost_cents = unit_price.saturating_mul(rules.quantity as i64);
     let mut p = Preview {
         id: uuid::Uuid::new_v4().to_string(),
@@ -1824,6 +1897,7 @@ async fn preview(
         cycle_missing,
         selectivity: None,
         estimated_total_cost_cents,
+        personal_bets_count,
     };
     // Verify each individual bound against available numbers and fixed selections.
     let available: Vec<u8> = (1..=25).filter(|n| !p.rules.excluded.contains(n)).collect();
@@ -2435,6 +2509,9 @@ async fn start(
                 Some((contest, mask as u32, hits))
             })
             .collect();
+    let mut user_bet_masks: Vec<u32> = user_bets.iter().map(|&(_, m, _)| m).collect();
+    user_bet_masks.sort_unstable();
+    user_bet_masks.dedup();
     let has_user_bets = !user_bets.is_empty();
     let mut s = e.slot.lock().unwrap();
     if s.run.as_ref().is_some_and(|r| r.state == "running") {
@@ -2558,6 +2635,18 @@ async fn start(
                 && accepted_masks
                     .iter()
                     .any(|&am| (mask & am).count_ones() > u32::from(max_int))
+            {
+                if checked % 4096 == 0
+                    && let Some(r) = e.slot.lock().unwrap().run.as_mut()
+                {
+                    r.checked = checked;
+                }
+                continue;
+            }
+            if let Some(max_pers) = p.rules.max_personal_overlap
+                && user_bet_masks
+                    .iter()
+                    .any(|&bm| (mask & bm).count_ones() > u32::from(max_pers))
             {
                 if checked % 4096 == 0
                     && let Some(r) = e.slot.lock().unwrap().run.as_mut()
@@ -2726,6 +2815,7 @@ pub(crate) fn backtest_games(request: TrialRequest<'_>) -> Result<Trial, String>
         cycle_missing,
         selectivity: None,
         estimated_total_cost_cents: 0,
+        personal_bets_count: 0,
     };
     let fast = FastFilter::from_preview(&p);
     let fixed_mask = rules.fixed.iter().fold(0u32, |m, &n| m | (1u32 << (n - 1)));

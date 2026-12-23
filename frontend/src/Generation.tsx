@@ -9,6 +9,7 @@ interface Rules {
   numbers_per_game?: number;
   max_historical_overlap: number;
   max_internal_overlap?: number | null;
+  max_personal_overlap?: number | null;
   cycle_missing_min?: number | null;
   fixed: number[];
   excluded: number[];
@@ -86,6 +87,7 @@ interface Preview {
   cycle_missing?: number[];
   selectivity?: Selectivity | null;
   estimated_total_cost_cents?: number;
+  personal_bets_count?: number;
 }
 interface Suggestion {
   text: string;
@@ -1010,8 +1012,10 @@ export function Generation({ connection }: { connection: Connection }) {
           Informe quantidade e filtros. Para repetir dezenas de um concurso, escreva por exemplo{' '}
           <code>9 repetidas fixas do último concurso</code>,{' '}
           <code>9 repetidas do concurso 3830</code> ou <code>repetidas entre 8 e 10</code>. Para
-          coincidência histórica (10 a 14), diversificação, ciclo ou jogos combinados (15 a 20),
-          acrescente <code>no máximo 13 dezenas em comum com qualquer concurso do histórico</code>,{' '}
+          coincidência histórica (10 a 14), limite no histórico pessoal (9 a 14), diversificação,
+          ciclo ou jogos combinados (15 a 20), acrescente{' '}
+          <code>no máximo 13 dezenas em comum com qualquer concurso do histórico</code>,{' '}
+          <code>no máximo 11 dezenas em comum com minhas apostas</code>,{' '}
           <code>no máximo 12 dezenas em comum entre jogos</code>,{' '}
           <code>incluir faltantes do ciclo</code> ou <code>com 16 dezenas</code>.
         </p>
@@ -1173,6 +1177,14 @@ export function Generation({ connection }: { connection: Connection }) {
                   do lote.
                 </>
               )}
+              {preview.rules.max_personal_overlap != null && (
+                <>
+                  {' '}
+                  Histórico pessoal: no máximo{' '}
+                  <strong>{preview.rules.max_personal_overlap} dezenas</strong> em comum com
+                  qualquer uma das {int(preview.personal_bets_count ?? 0)} apostas salvas.
+                </>
+              )}
               {preview.rules.cycle_missing_min != null && (
                 <>
                   {' '}
@@ -1181,6 +1193,14 @@ export function Generation({ connection }: { connection: Connection }) {
                 </>
               )}
             </p>
+            {preview.rules.max_personal_overlap != null &&
+              preview.rules.max_personal_overlap <= 10 &&
+              (preview.personal_bets_count ?? 0) >= 30 && (
+                <p className="gap-note">
+                  Com muitas apostas salvas, exigir ≤ 10 dezenas em comum é matematicamente muito
+                  restritivo e pode resultar em zero jogos.
+                </p>
+              )}
             {preview.selectivity && (
               <p className={preview.selectivity.warning ? 'gap-note' : undefined}>
                 <strong>Seletividade estimada:</strong> {int(preview.selectivity.recent_matched)} de{' '}
@@ -2290,8 +2310,10 @@ export function Generation({ connection }: { connection: Connection }) {
           padrão: 14 dezenas em comum). Para restringir mais, escreva “no máximo 13 dezenas em comum
           com qualquer concurso do histórico”. Aceita limites de 10 a 14; limite 13 também exclui
           coincidências de 14 e 15. Essa comparação usa todo o histórico local, mesmo se os
-          indicadores usarem só os últimos 30 concursos. Regras muito restritivas podem resultar em
-          zero jogos. Não é uma vantagem probabilística demonstrada.
+          indicadores usarem só os últimos 30 concursos. Para limitar a coincidência com suas
+          apostas salvas, escreva “no máximo 11 dezenas em comum com minhas apostas” (aceita de 9 a
+          14). Regras muito restritivas podem resultar em zero jogos. Não é uma vantagem
+          probabilística demonstrada.
         </p>
         <p>
           Use “Gere 10 jogos”, “últimos 30 concursos”, “histórico completo” ou “concursos 1 a 100”.

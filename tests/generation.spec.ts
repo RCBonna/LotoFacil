@@ -145,6 +145,13 @@ for (const width of [390, 768, 1440])
     await page.getByRole('button', { name: 'Interpretar Texto', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Corrija Antes de Gerar' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Confirmar Regras e Gerar' })).toBeDisabled();
+    await page
+      .getByLabel('Descreva os Jogos')
+      .fill('Gere 4 jogos; 7 pares; no máximo 12 dezenas em comum com minhas apostas');
+    await page.getByRole('button', { name: 'Interpretar Texto', exact: true }).click();
+    await expect(page.getByText(/Histórico pessoal: no máximo/)).toContainText('12 dezenas');
+    await page.getByRole('button', { name: 'Confirmar Regras e Gerar' }).click();
+    await expect(page.getByRole('status').filter({ hasText: '4 de 4 jogos' })).toBeVisible();
     await page.getByRole('button', { name: 'Análise × Estatísticas', exact: true }).click();
     await expect(
       page.getByRole('button', { name: 'Análise × Estatísticas', exact: true })
